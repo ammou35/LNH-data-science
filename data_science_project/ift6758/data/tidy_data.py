@@ -233,10 +233,10 @@ def infer_attack_direction(shots_df):
     """Infere la direction de l'equipe qui attaque:
     positif quand l'equipe attaque vers la droite, negatif autrement.
 
-    Lorsque home_team_defending_side est present (a partir de saison 2019), on 
+    Lorsque home_team_defending_side est present (a partir de saison 2019), on
     utilise cette colonne avec la colonne is_home_team pour determiner la
     direction de l'attaque.
-    
+
     Sinon:
     Se base sur une heuristique du nombre majoritaire de certaines combinaisons
     des valeurs de zone (O ou D), du signe de x (positif ou negatif), de la
@@ -264,13 +264,13 @@ def infer_attack_direction(shots_df):
         "N": 0,
         "D": -1,
     }
-    
+
     pre_2019 = shots_df[['season', 'game_id', 'team_id', 'is_home_team', 'home_team_defending_side', 'period', 'zone', 'x']]
     pre_2019.season = pre_2019.season.astype(int)
-    
+
     post_2019 = pre_2019.query('season >= 2019')
     pre_2019 = pre_2019.query('season < 2019')
-    
+
     # Lookup table home team starting attack direction
     lut_htsad = (
         pre_2019
@@ -286,7 +286,7 @@ def infer_attack_direction(shots_df):
 
     return pd.concat([
         pre_2019.game_id.map(lut_htsad)
-        *((pre_2019.is_home_team == True)*2 - 1) # On flip pour reobtenir 
+        *((pre_2019.is_home_team == True)*2 - 1) # On flip pour reobtenir
         *((pre_2019.period%2 == 1)*2 - 1),       # np.sign(df.x*df.zone_score)
 
         (post_2019.is_home_team ^ (post_2019.home_team_defending_side == "right"))*2 - 1

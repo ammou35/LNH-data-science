@@ -17,6 +17,7 @@ from .nhl import (
 from .tidy_data import (
     game_to_pandas,
     season_to_pandas,
+    infer_attack_direction,
     save_to_csv
 )
 

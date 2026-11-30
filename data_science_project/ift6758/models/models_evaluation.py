@@ -13,7 +13,6 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 np.random.seed(seed=6758)
-clf = LogisticRegression()
 
 def display_roc_curve(y_val, y_prob, model_name: str, ax=None):
   """

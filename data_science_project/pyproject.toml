@@ -17,6 +17,8 @@ dependencies = [
     "ipywidgets",
     "pandasai>=3.0.0",
     "wandb",
+    "scikit-learn",
+    "joblib",
 ]
 
 [project.scripts]

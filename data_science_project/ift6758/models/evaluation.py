@@ -5,8 +5,9 @@ import matplotlib
 matplotlib.use("Agg")  # pas de fenêtre : fonctionne en script et sur un serveur
 import matplotlib.pyplot as plt
 import numpy as np
-from sklearn.calibration import calibration_curve
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score, roc_curve
+
+# utilise pour tracer les figures et calculer les métriques de performance des modèles.
 
 # Nom de la courbe de référence demandée par l'énoncé (probabilités tirées au hasard)
 RANDOM_BASELINE = "Aléatoire (uniforme)"
@@ -38,9 +39,8 @@ def compute_metrics(y, p) -> dict:
     }
 
 
-# add_random_baseline : ajoute aux courbes la référence demandée par l'énoncé, un « modèle »
-# qui donne à chaque tir une probabilité au hasard entre 0 et 1. Graine fixe (seed) :
-# la même courbe aléatoire à chaque exécution.
+# add_random_baseline : un modèle qui donne à chaque tir une probabilité au hasard entre 
+# 0 et 1. Graine fixe (seed) : la même courbe aléatoire à chaque exécution.
 def add_random_baseline(curves: dict, y, seed: int = 0) -> dict:
     """Ajoute la référence demandée : probabilité ~ U(0, 1)."""
     rng = np.random.default_rng(seed)

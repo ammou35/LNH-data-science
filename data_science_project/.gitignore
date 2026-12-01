@@ -149,3 +149,4 @@ ift6758/data/processed/*
 runs/
 wandb/
 !ift6758/data/processed/.gitkeep
+!ift6758/models/grids/*.json

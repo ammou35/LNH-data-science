@@ -1,5 +1,5 @@
 from ift6758.features.feat_eng_1_fast import load_feat_eng_1_df
-from ift6758.models.tracking import start_run, log_figures, log_model
+from ift6758.models.tracking import log_figures
 
 import wandb
 

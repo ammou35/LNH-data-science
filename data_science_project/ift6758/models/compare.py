@@ -1,6 +1,7 @@
 """Superpose plusieurs modèles sur les 4 figures.
 
-Lit les prédictions de validation sauvegardées par train.py dans runs/<nom>/ :
+Lit les prédictions de validation sauvegardées par train.py dans runs:
+
 
     uv run python -m ift6758.models.compare xgb-random_games-3f mlp-random_games-3f \
         --labels "XGBoost" "MLP" --out figures/part6 --name part6-comparison
@@ -45,16 +46,18 @@ def main(argv=None):
     for run_name, label in zip(args.runs, labels):
         preds = pd.read_parquet(RUNS_DIR / run_name / "val_predictions.parquet")
         y = preds["y"].to_numpy()
-        # Garde-fou : comparer des modèles évalués sur des tirs différents n'aurait pas de sens
+        # safeguard : comparer des modèles évalués sur des tirs différents n'aurait pas de sens
+        # si la validation est différente on ne peut pas comparer
         if ref_y is not None and (len(y) != len(ref_y) or not np.array_equal(y, ref_y)):
             raise ValueError(f"{run_name} n'a pas la même validation que les autres (vérifiez --split / --seed).")
         ref_y = y
         curves[label] = (y, preds["p"].to_numpy())
 
-    # une ligne par modèle : AUC, log loss, Brier...
+    # une ligne par modèle, les colonnes contient les métriques AUC, log loss, Brier...
     table = pd.DataFrame({label: compute_metrics(y, p) for label, (y, p) in curves.items()}).T
     print(table.round(4))
 
+    # dessine les 4 figures pour le blog
     figures = make_all_figures(add_random_baseline(curves, ref_y))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -63,6 +66,7 @@ def main(argv=None):
     table.to_csv(out / "metrics.csv")
     print(f"Figures : {out.resolve()}")
 
+    # envoie les figures et le tableau dans un run Wandb
     if not args.no_wandb:  # --no-wandb : seulement les fichiers locaux
         run = start_run(args.name, {"runs": args.runs, "labels": labels}, job_type="compare", tags=["comparison"])
         log_figures(run, figures)

@@ -86,11 +86,6 @@ def parse_args(argv=None):
 # dans la grille (ex. grids/xgb.json) et on garde celle qui a le meilleur score moyen en validation
 # croisée (cv plis). Retourne les meilleurs hyperparamètres et le tableau de tous les essais.
 def run_search(model, grid: dict, X, y, groups, args):
-    """Recherche aléatoire avec validation croisée groupée par match, sur l'entraînement seulement.
-
-    La validation (val) n'est JAMAIS utilisée ici : elle reste réservée à la comparaison finale.
-    GroupKFold : les tirs d'un même match restent dans le même pli.
-    """
     # Dans un Pipeline, un hyperparamètre se nomme <étape>__<nom> : « clf__max_depth » vise
     # le classifieur. Avec la calibration, le pipeline est lui-même dans « estimator ».
     prefix = "estimator__clf__" if args.calibrate else "clf__"
@@ -110,21 +105,24 @@ def run_search(model, grid: dict, X, y, groups, args):
     return best, results
 
 
+# Clé de tri : les nombres dans l'ordre numérique, le texte (ex. "None") à la fin.
+def _numeric_first(v: str):
+    try:
+        return (0, float(v))
+    except ValueError:
+        return (1, v)
+
 # plot_search : une petite figure par hyperparamètre. Chaque point = un essai de la recherche ;
 # la ligne noire relie le meilleur score obtenu pour chaque valeur. Permet de voir quelles
 # valeurs aident (et lesquelles ne changent rien), pour justifier le choix dans le blogue.
 def plot_search(results: pd.DataFrame, grid: dict, scoring: str):
-    """Une petite figure par hyperparamètre : score de validation croisée selon sa valeur.
-
-    Sert à justifier le choix des hyperparamètres dans le blogue (demandé à la partie 5).
-    """
     names = list(grid)
     ncols = 3
     nrows = -(-len(names) // ncols)  # division arrondie vers le haut
     fig, axes = plt.subplots(nrows, ncols, figsize=(4 * ncols, 3 * nrows), squeeze=False)
     for ax, name in zip(axes.flat, names):
         x = results[name].astype(str)
-        order = sorted(x.unique(), key=lambda v: (len(v), v))  # ordre lisible des valeurs
+        order = sorted(x.unique(), key=_numeric_first)  # ordre numérique (0.02 < 0.05 < 0.1)
         means = results.groupby(x)["mean_test_score"]
         ax.scatter([order.index(v) for v in x], results["mean_test_score"], alpha=0.6, s=18)
         ax.plot(range(len(order)), [means.max()[v] for v in order], color="black", lw=1, label="meilleur")

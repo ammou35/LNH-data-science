@@ -37,6 +37,15 @@ SELECTED = str(RUNS_DIR / "feature-selection" / "selected.json")   # caractéris
 
 # Le plan : une ligne par expérience, dans l'ordre d'exécution.
 # (étape, nom du run, module qui l'exécute, options passées à ce module)
+
+# default: XGBoost, les 19 caractéristiques, réglages par défaut : le point de départ
+# tune: la même chose, avec une recherche d'hyperparamètres, qui sauvegarde best_params.json
+# select: sélection de caractéristiques avec les réglages optimisés, qui sauvegarde selected.json
+# selected: XGBoost réglé, sur les caractéristiques sélectionnées seulement
+# logreg: régression logistique
+# mlp: réseau de neurones (MLP)
+# calibrate: XGBoost réglé, avec calibration isotonique
+# skipfirst: XGBoost réglé, sans les 20 premiers matchs de chaque équipe dans l'entraînement
 PLAN = [
     ("default", "xgb-all-default", train,
      ["--model", "xgb", "--features", "all", "--tags", "part6", "xgboost", "baseline"]),
@@ -65,8 +74,8 @@ BLOG_RUNS = {"xgb-all-tuned": "XGBoost réglé (toutes)", "xgb-selected": "XGBoo
              "mlp-all": "MLP (toutes)", "xgb-tuned-isotonic": "XGBoost réglé + isotonique"}
 
 
-# done : une étape est « faite » si son fichier de résultat existe dans runs/<nom>/
-# (selected.json pour la sélection, les prédictions de validation pour un entraînement).
+# done : une étape est « complète » si son fichier de résultat existe dans runs/<nom>/
+# le script ne refait pas les étapes déjà faites (sauf avec --force)
 def done(name: str) -> bool:
     marker = "selected.json" if name == "feature-selection" else "val_predictions.parquet"
     return (RUNS_DIR / name / marker).exists()
@@ -80,15 +89,15 @@ def run_step(step, name, module, extra, force):
         print(f"[{step}] {name} : déjà fait, on saute (--force {step} pour refaire)")
         return
     if force and (RUNS_DIR / name).exists():
-        shutil.rmtree(RUNS_DIR / name)
+        shutil.rmtree(RUNS_DIR / name)  # --force: delete l'ancien run pour le refaire
     print(f"\n{'=' * 80}\n[{step}] {name}\n{'=' * 80}", flush=True)
     base = DATA if module is feature_selection else COMMON
     module.main(base + ["--name", name] + extra)
 
 
-# summary : relit les prédictions de validation de chaque entraînement terminé et fait un tableau
-# des métriques, trié par log loss (la qualité des probabilités, ce qui compte pour les buts
-# attendus). Sauvegardé dans runs/part6_summary.csv : ce sont les chiffres du blogue.
+# summary : relit les prédictions de validation de chaque entraînement terminé et on trie par log loss,
+# on veut donc des probabilités bien calibrées.
+# Sauvegardé dans runs/part6_summary.csv : ce sont les chiffres du blogue.
 def summary():
     """Tableau des métriques de validation de tous les runs faits (pour choisir le meilleur)."""
     from ift6758.models.evaluation import compute_metrics

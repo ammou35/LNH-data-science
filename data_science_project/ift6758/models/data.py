@@ -22,7 +22,7 @@ TEST_SEASON = 2023
 # Les colonnes sc_* (situationCode) ne servent qu'à la comparaison du bonus : jamais ici,
 # sinon le modèle « tricherait » avec l'information que le bonus doit reconstruire.
 PART4_FEATURES = [
-    "game_seconds", "period", "x", "y", "distance", "angle", "shot_type",      # Q1
+    "game_seconds", "period", "x", "y", "distance", "angle", "shot_type",       # Q1
     "last_event_type", "last_event_x", "last_event_y",                          # Q2
     "time_since_last_event", "distance_from_last_event",
     "rebound", "angle_change", "speed",                                         # Q3
@@ -95,7 +95,7 @@ def load_dataset(path: str | Path | None = None, start: int = 2016, end: int = 2
         # mais le découpage entraînement/validation a besoin de game_id (et season)
         df = load_feat_eng_1_df(start, end, all_columns=True)
 
-    # Garde-fou : même par erreur (fichier qui contient 2023), on ne s'entraîne jamais sur le test
+    # Safety guard: regarde si la saison de test est dans le training dataset.
     if not allow_test and (df["season"].astype(int) == TEST_SEASON).any():
         raise ValueError("La saison 2023-24 (test) est dans les données : elle est réservée à la partie 7.")
     # reset_index : index 0, 1, 2... propre après le filtrage (évite des surprises au découpage)
@@ -122,6 +122,7 @@ def split_feature_types(df: pd.DataFrame, features: list[str]) -> tuple[list[str
     # bool compte comme numérique : True/False deviennent 1/0
     numeric = [f for f in features if is_bool_dtype(df[f]) or is_numeric_dtype(df[f])]
     categorical = [f for f in features if f not in numeric]  # tout le reste : du texte
+    # retourne deux listes des noms de colonnes
     return numeric, categorical
 
 
@@ -134,11 +135,12 @@ def to_model_dtypes(X: pd.DataFrame) -> pd.DataFrame:
     Numérique/bool -> float (pd.NA devient NaN). Texte -> object, valeurs manquantes = "missing".
     Ex. empty_net [True, False, <NA>] -> [1.0, 0.0, nan] ; shot_type ["wrist", <NA>] -> ["wrist", "missing"]
 
-    Cette fonction est la PREMIÈRE étape de chaque modèle (FunctionTransformer dans estimators.py) :
+    Cette fonction est la PREMIÈRE étape de chaque modèle (FunctionTransformer dans estimators.py). En effet,
     elle est donc sauvegardée avec le modèle, et la partie 7 peut appeler predict_proba directement
     sur le dataframe de test brut.
     Fonction au niveau du module (pas une lambda) pour que le modèle sauvegardé (joblib) puisse être rechargé.
     """
+    # dictionaire qui garde les colonnes converties
     out = {}
     for col in X.columns:
         s = X[col]
@@ -146,8 +148,9 @@ def to_model_dtypes(X: pd.DataFrame) -> pd.DataFrame:
             # passage par Float64 (nullable) : seul moyen sûr de transformer pd.NA en NaN
             out[col] = s.astype("Float64").to_numpy(dtype=float, na_value=np.nan)
         else:
-            # "missing" devient une catégorie à part entière dans l'encodage one-hot
+            # on remplace les valeurs manquantes par "missing"
             out[col] = s.astype("string").fillna("missing").to_numpy(dtype=object)
+    # dictionnaire converti en dataframe
     return pd.DataFrame(out, index=X.index)
 
 
@@ -162,5 +165,5 @@ def dataset_hash(df: pd.DataFrame) -> str:
     """
     import hashlib
 
-    row_hashes = pd.util.hash_pandas_object(df, index=False).to_numpy()  # un entier par ligne
-    return hashlib.sha1(row_hashes.tobytes()).hexdigest()[:12]
+    row_hashes = pd.util.hash_pandas_object(df, index=False).to_numpy()  # un entier (hash) par ligne
+    return hashlib.sha1(row_hashes.tobytes()).hexdigest()[:12] # un seul hash pour tout le dataframe

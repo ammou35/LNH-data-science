@@ -4,17 +4,16 @@ import pandas as pd
 import numpy as np
 
 from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
 from sklearn import metrics
 from sklearn.calibration import CalibrationDisplay
-from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
 
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-np.random.seed(seed=6758)
+np.random.default_rng(6758)
 
-def display_roc_curve(y_val, y_prob, model_name: str, ax=None):
+def display_roc_curve(y_prob, y_val, model_name: str, ax=None):
   """
   Trace une courbe sans la montrer. display_dummy_curve doit être appelée à la fin.
   Input: y_val (y_test), y_prob avec predict_proba, nom du modèle
@@ -32,13 +31,13 @@ def display_roc_curve(y_val, y_prob, model_name: str, ax=None):
   
   return curve.ax_
 
-def display_random_curve(y_val, y_prob_uniform, start:int, end:int, ax=None):
+def display_random_curve(y_prob_uniform, y_val, start:int, end:int, ax=None):
   """
   Input: y_val obtenu par train_test_split, année de début et annnée de fin entrée MANUELLEMENT pour la source des données
   Output: Courbe ROC selon un échantillonage uniforme aléatoire de y
   """
   # Tracer la courbe ROC du modèle aléatoire uniforme
-  ax = display_roc_curve(y_val, y_prob_uniform, "Modèle aléatoire uniforme", ax=ax)
+  ax = display_roc_curve(y_prob_uniform, y_val, "Modèle aléatoire uniforme", ax=ax)
   fig = ax.figure
   fig.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.08, y=0, ha="left", fontsize=10, color="gray")
   ax.set(
@@ -66,7 +65,7 @@ def plot_model_goal_rate(y_prob_model, y_val, model_name, ax=None):
 
     return ax
 
-def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None, start:int=2016, end:int=2016):
+def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None):
     """
     Tracer la proportion de buts cumulée par percentile de but prédit
     Input: ax pour enchaîner les graphiques, y_prob_model, y_val
@@ -90,31 +89,54 @@ def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None, start:int=2
     sns.lineplot(x=cumcount_df["goal_perc"], y=cumcount_df["goal_proportion"], label=model_name, ax=ax)
     return ax
 
-def train_model(clf, df, df_col, target_col, test_size):
-    df = df[df_col+[target_col]]
-    X = df.drop(target_col, axis=1)
-    y = df[target_col]
-    X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=test_size, random_state=6758, stratify=y)
-    trained_model = clf.fit(X_train, y_train)
-    return trained_model, X_train, X_val, y_train, y_val
-
-def plot_model_calibration(y_val, y_prob_model, model_name, ax=None):
-    calibration = CalibrationDisplay.from_predictions(y_val, y_prob_model[:, 1], name=model_name, ax=ax, n_bins=20, strategy='quantile')
+def plot_model_calibration(y_prob_model, y_val, model_name, ax=None):
+    calibration = CalibrationDisplay.from_predictions(y_val, y_prob_model[:, 1], name=model_name, ax=ax, n_bins=20)
     return calibration
 
+def train_model(clf, model_name, df, test_size=0.2, to_dict:bool = True):
+    """
+    Entraîne un modèle pour prédire les buts selon toutes les colonnes du dataframe donné
+    Input: classifieur avec les paramètres souhaités, DataFrame, test_size
+    Output: X et y d'entraînement et de validation, modèle entraîné, probabilités des classes de la colonne cible
+    
+    Si to_dict = True, renvoie un dictionnaire du bon format pour utiliser dans plot_model_figures
+    """
+    X = df.drop(columns="is_goal")
+    y = df["is_goal"]
+    X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=test_size, random_state=6758, stratify=y)
+    trained_model = clf.fit(X_train, y_train)
+    y_prob_model = trained_model.predict_proba(X_val)
+
+    # Si on veut juste créer le dictionnaire pour faire les graphiques, ont retourne seulement les valeurs nécessaires
+    if to_dict:
+        return {model_name: (y_val, y_prob_model)}
+
+    return X_train, X_val, y_train, y_val, trained_model, y_prob_model
+
+def train_to_dict(trained_list: list):
+    """
+    Regrouper les dictionnaires d'entraînement créés par train_model (to_dict=True)
+    Input: liste de dictionnaires provenant des modèles entraînés avec train_model(to_dict=True)
+    Output: dictionnaire de forme {nom: ()}
+    """
+    models_dict = {}
+    for each_dict in trained_list:
+        for model_name, (y_val, y_prob_model) in each_dict.items():
+            models_dict[model_name]=(y_val, y_prob_model)
+    return models_dict
+    
+
 def plot_model_figures(models_dict,
-                       train:bool=True, df=None, target_col="is_goal", test_size:float=0.2,
-                       X_val=None, y_val=None,
-                       start:int=2016, end:int=2022):
+                       start:int=2016, end:int=2022, save_fig:bool=False, save_name:str="placeholder"):
     """
     Pour un modèle donné, tracer toutes les courbes requises
 
-    Input: dictionnaire avec les noms comme clé et le classifieur ainsi que les colonnes utilisées pour l'entraînement comme valeur: {'nom': (modèle, colonnes)};
-    train = True si on doit entraîner le modèle, DataFrame pandas utilisé si on doit entraîner et colonne cible, test_size si on doit entraîner;
-    X et y d'entraînement et de validation si le modèle est déjà entraîné;
-    start, end: entrée MANUELLE des années de début des premières et dernières saisons utilisées.
+    Input: Dictionnaire provenant de train_to_dict: {'nom': (y_val, y_prob)};
+    start, end: entrée MANUELLE des années de début des premières et dernières saisons utilisées;
+    save_fig pour sauvegarder dans le blog (il faut être positionné dans ift6758/models), nom du fichier sauvegardé
 
-    Output: 4 graphiques (ROC, taux de buts par percentile prédit, proportion de buts par percentile prédit, courbe de calibration)
+    Output: 4 graphiques avec autant de courbes que de modèles dans le dictionnaire d'input
+    (ROC, taux de buts par percentile prédit, proportion de buts par percentile prédit, courbe de calibration)
     """
     # Classificateur aléatoire uniforme pour comparer
 
@@ -142,27 +164,46 @@ def plot_model_figures(models_dict,
             ylabel="Proportion des positifs", xlabel="Probabilité moyenne prédite")
     fig4.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.05, y=-0.02, ha="left", fontsize=10, color="gray")
     
-    for name, model in models_dict.items():
-        if train:
-            df_col=model[1]
-            trained_model, X_train, X_val, y_train, y_val = train_model(clf=model[0], df=df, df_col=df_col, target_col=target_col, test_size=test_size)
-        y_prob_model = trained_model.predict_proba(X_val)
-        display_roc_curve(y_val, y_prob_model, name, ax=ax1)
+    for name, (y_val, y_prob_model) in models_dict.items():
+        display_roc_curve(y_prob_model, y_val, name, ax=ax1)
         plot_model_goal_rate(y_prob_model, y_val, name, ax=ax2)
         plot_model_cumul_goals(y_prob_model, y_val, name, ax=ax3)
-        plot_model_calibration(y_val, y_prob_model, name, ax=ax4)
+        plot_model_calibration(y_prob_model, y_val, name, ax=ax4)
 
     # Échantillonage aléatoire de probabilités avec une distribution uniforme
     random_prob = [(1-i, i) for i in np.random.uniform(0.00, 1.00, size=len(y_val))]
     y_prob_uniform = np.array(random_prob)
-
     dummy_name = "Modèle aléatoire uniforme"
+
     display_random_curve(y_val=y_val, y_prob_uniform=y_prob_uniform, start=start, end=end, ax=ax1)
     plot_model_goal_rate(y_prob_uniform, y_val, model_name=dummy_name, ax=ax2)
     plot_model_cumul_goals(y_prob_uniform, y_val, model_name=dummy_name, ax=ax3)
-    plot_model_calibration(y_val, y_prob_uniform, model_name=dummy_name, ax=ax4)
+    plot_model_calibration(y_prob_uniform, y_val, model_name=dummy_name, ax=ax4)
 
     for ax in (ax2, ax3, ax4):
         ax.grid()
         ax.legend()
-    return fig1, fig2, fig3, fig4
+    if save_fig==True:
+        figs = {"AUC-ROC": fig1, "goal_rate": fig2, "cumul_goals": fig3, "calibration": fig4}
+        for fig_name, fig in figs.items():
+            fig.savefig(f"../../../data_science_blog/images/{start}_{end}_{save_name}_{fig_name}.svg", format="svg", bbox_inches="tight")
+    return figs
+
+# Tracer les graphiques de la partie 3
+# Classifieur de base
+clf = LogisticRegression()
+
+# Chargement du dataframe
+df=load_feat_eng_1_df()
+
+# Création du models_dict avec train_to_dict et train_model)
+trained_list = list((
+    train_model(clf, "Régression logistique (distance)", df=df.drop(columns=["empty_net", "angle"]), to_dict=True),
+    train_model(clf, "Régression logistique (angle)", df=df.drop(columns=["empty_net", "distance"]), to_dict=True),
+    train_model(clf, "Régression logistique (distance et angle)", df=df.drop(columns="empty_net"), to_dict=True)
+    ))
+
+models_dict = train_to_dict(trained_list)
+
+plot_model_figures(models_dict=models_dict, start=2016, end=2022, save_fig=True, save_name="base_models")
+plt.show()

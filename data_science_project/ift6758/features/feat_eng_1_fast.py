@@ -48,6 +48,13 @@ import pandas as pd
 from ift6758.data.nhl import GAME_TYPE_CODE, REGULAR, get_data_dir
 from ift6758.data.tidy_data import infer_attack_direction
 
+# Ignorer les warnings de seaborn
+import warnings
+warnings.simplefilter(action='ignore', category=FutureWarning)
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+
 # Types d'événements gardés : les tirs cadrés et les buts (comme demandé à la partie 2)
 SHOT_TYPES = ("shot-on-goal", "goal")
 
@@ -59,7 +66,14 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "processed" /
 
 # Incrémenter quand la logique change : les anciens caches (v1, v2...) sont alors ignorés
 # automatiquement et tout le monde reconstruit avec le nouveau code.
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # v2 : le cache garde toutes les colonnes (v1 de Jérémie ne gardait que les 4 requises)
+
+# Colonnes demandées par l'énoncé (partie 2, Q1) : ce que load_feat_eng_1_df retourne par défaut
+REQUIRED_COLUMNS = ["distance", "angle", "is_goal", "empty_net"]
+# Toutes les colonnes gardées dans le cache : les identifiants servent au découpage par match
+# (game_id) et à la partie 4 (jointure sur game_id + event_id, coordonnées, période...)
+ALL_COLUMNS = ["season", "game_id", "event_id", "period", "team_id", "is_home_team",
+               "event_type", "x", "y", "distance", "angle", "is_goal", "empty_net"]
 
 
 # --------------------------------------------------------------------------------------
@@ -201,11 +215,9 @@ def build_season(season: int, game_type: str = REGULAR, data_dir=None) -> pd.Dat
     # 3c. Filet désert de l'équipe qui défend (voir la fonction plus haut)
     df["empty_net"] = _empty_net_from_situation(df["situation"], df["is_home_team"])
 
-    # On garde les identifiants (pour le découpage par match et pour joindre les
-    # caractéristiques de la partie 4) + les caractéristiques de la partie 2
-    cols = ["season", "game_id", "event_id", "period", "team_id", "is_home_team",
-            "event_type", "x", "y", "distance", "angle", "is_goal", "empty_net"]
-    return df[cols]
+    # On garde TOUT dans le cache (identifiants + caractéristiques) ; le choix des colonnes
+    # retournées se fait dans load_feat_eng_1_df (4 colonnes requises par défaut).
+    return df[ALL_COLUMNS]
 
 
 # --------------------------------------------------------------------------------------
@@ -235,14 +247,24 @@ def load_season_shots(season: int, game_type: str = REGULAR, data_dir=None,
 
     df = build_season(season, game_type, data_dir)  # cas lent (1re fois) : on calcule
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)               # ...et on sauvegarde pour la prochaine fois
+    # Écriture atomique : on écrit dans un fichier temporaire, puis on le renomme.
+    # Si le programme est interrompu pendant l'écriture, le cache n'est jamais à moitié écrit.
+    tmp = path.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
     return df
 
 
 def load_feat_eng_1_df(start: int = 2016, end: int = 2022, game_type: str = REGULAR,
                        data_dir=None, cache_dir=None, rebuild: bool = False,
-                       drop_missing_coords: bool = True, verbose: bool = True) -> pd.DataFrame:
+                       drop_missing_coords: bool = True, verbose: bool = True,
+                       all_columns: bool = False) -> pd.DataFrame:
     """POINT D'ENTRÉE : dataframe de la partie 2 pour les saisons start..end (incluses).
+
+    all_columns=False (défaut) : seulement les 4 colonnes requises par l'énoncé
+                                 (distance, angle, is_goal, empty_net).
+    all_columns=True           : aussi les identifiants (game_id, event_id, season...) et x, y ;
+                                 nécessaire pour la partie 4 et pour l'entraînement (découpage par match).
 
     Par défaut 2016-2022 : la saison 2023-24 est le jeu de test, on ne la charge pas ici.
     drop_missing_coords : retire les tirs sans coordonnées (distance/angle impossibles).
@@ -262,10 +284,10 @@ def load_feat_eng_1_df(start: int = 2016, end: int = 2022, game_type: str = REGU
             print(f"{missing.sum()} tirs sans coordonnées retirés (sur {len(df)}).")
         df = df.loc[~missing].reset_index(drop=True)
 
-    # Tableau final
+    if verbose:
         print(f"{len(df)} tirs, saisons {start}-{end} ({game_type}). "
               f"empty_net indéterminé : {df['empty_net'].isna().sum()} événements.")
-    return df
+    return df if all_columns else df[REQUIRED_COLUMNS]
 
 
 if __name__ == "__main__":
@@ -275,3 +297,119 @@ if __name__ == "__main__":
     t0 = time.perf_counter()
     load_feat_eng_1_df(2016, 2022, rebuild=True)
     print(f"Construit en {time.perf_counter() - t0:.0f} s")
+
+def graph_goal_counts_by_column(df, column, start, end, yscale: str="log", bins=20, save_fig: bool=False):
+    """
+    Tracer l'histogramme des tirs sans buts et des buts (y) selon un critère (column)(x)
+    Input: Dataframe avec la colonne, colonne, conversion en log ou non, bins
+    Output: Histogramme
+    """
+    graph = sns.histplot(data=df, x=df[column], hue="is_goal", bins=bins)
+    xlabel="Angle (deg)" if column == "angle" else "Distance (pi)"
+    graph.set(yscale=yscale, xlabel=xlabel, ylabel=f"Nombre de tirs {'(échelle log)' if yscale=='log' else ''}")
+    graph.set_title(f"Nombre de buts et non-buts selon le critère '{column}' (bins = {bins})")
+    plt.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.08, y=0, ha="left", fontsize=10, color="gray")
+    if save_fig==True:
+        plt.savefig(f"../../../data_science_blog/images/{start}_{end}_counts_by_{column}.svg", format="svg", bbox_inches="tight")    
+    plt.show()
+
+def graph_goals_per_distance_and_angle(df,start, end, bins=20, save_fig: bool=False):
+    """
+    Tracer la heatmap du nombre de tirs (colorbar) selon la distance (x) et l'angle (y)
+    Input: Dataframe avec colonnes 'distance' et 'angle', bins
+    Output: Heatmap
+    """
+    # Tiré de la documentation seaborn.jointplot et:
+    # Source - https://stackoverflow.com/a/34140785
+    # Posted by iayork, modified by community. See post 'Timeline' for change history
+    # Retrieved 2026-11-09, License - CC BY-SA 4.0
+    joint_plot = sns.jointplot(data=df, x="distance", y="angle", kind="hist", cbar=True, xlim=(0, 200), ylim=(0,180),
+                joint_kws=(dict(bins=bins, color ="dodgerblue", thresh=1)),
+                marginal_kws=dict(bins=bins, color ="dodgerblue"),
+                cbar_kws=dict(label='Nombre de tirs'))
+    joint_plot.figure.suptitle(f"Nombre de tirs au but selon la distance et l'angle (bins = {bins})", y=0.95)
+    plt.xlabel("Distance (pi)")
+    plt.ylabel("Angle (deg)")
+    joint_plot.figure.text(0.05, -0.02, f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", ha="left", fontsize=10, color="gray")
+    # Syntaxe de la colorbar: Source - https://stackoverflow.com/a/60849048
+    # Posted by JohanC, modified by community. See post 'Timeline' for change history
+    # Retrieved 2026-11-15, License - CC BY-SA 4.0
+    plt.subplots_adjust(left=0.1, right=0.8, top=0.9, bottom=0.1)
+
+    # get the current positions of the joint ax and the ax for the marginal x
+    pos_joint_ax = joint_plot.ax_joint.get_position()
+    pos_marg_x_ax = joint_plot.ax_marg_x.get_position()
+    # reposition the joint ax so it has the same width as the marginal x ax
+    joint_plot.ax_joint.set_position([pos_joint_ax.x0, pos_joint_ax.y0, pos_marg_x_ax.width, pos_joint_ax.height])
+    # reposition the colorbar using new x positions and y positions of the joint ax
+    joint_plot.figure.axes[-1].set_position([0.86, pos_joint_ax.y0, 0.1, pos_joint_ax.height])
+
+    if save_fig==True:
+        plt.savefig(f"../../../data_science_blog/images/{start}_{end}_goals_dist_ang.svg", format="svg", bbox_inches="tight")
+    plt.show()
+
+def to_bins(df, column: str, bin_size=10):
+    """
+    Regrouper les valeurs d'une colonne en bins
+    Input: Dataframe, colonne, bin_size
+    Output: Series de bins
+    """
+    bins = np.arange(0, df[column].max()+bin_size, bin_size)   
+    bin_centers = (bins[:-1] + bins[1:]) / 2 
+    binned = pd.cut(df[column], bins=bins, labels=bin_centers, right=False)
+    return binned
+
+def graph_goalrate_by_column(df, start, end, column, bin_size, save_fig: bool=False):
+    """
+    Tracer la courbe du taux de buts selon un critère (colonne)
+    Input: Dataframe, colonne, bin_size
+    Output: Courbe du taux de buts selon le critère choisi
+    """
+    df_copy = df.copy()
+    df_copy["bins"]=to_bins(df, column, bin_size=bin_size)
+    graph = sns.lineplot(data=df_copy, x="bins", y="is_goal")
+    xlabel="Angle (deg)" if column == "angle" else "Distance (pi)"
+    graph.set(xlabel=xlabel, ylabel="Taux de buts")
+    graph.set_title(f"Taux de buts selon le critère '{column}' (bin size = {bin_size})")
+    plt.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.05, y=-0.02, ha="left", fontsize=10, color="gray")
+
+    if save_fig==True:
+        plt.savefig(f"../../../data_science_blog/images/{start}_{end}_goalrate_by_{column}.svg", format="svg", bbox_inches="tight")
+    plt.show()
+
+def graph_emptynet_goals_per_distance(df, start, end, yscale: str="log", bins=20, save_fig: bool=False, path: str=None):
+    """
+    Tracer l'histogramme des buts en filet désert vs non désert selon la distance
+    Input: Dataframe, conversion en log ou non, bins
+    Output: Histogramme de buts en filet désert ou non selon la distance
+    """
+    df = df.loc[df["is_goal"]]
+    graph = sns.histplot(data=df, x=df["distance"], hue="empty_net", bins=bins)
+    graph.set(yscale=yscale, xlabel="Distance (pi)", ylabel=f"Nombre de tirs {'(échelle log)' if yscale=='log' else ''}")
+    graph.set_title(f"Nombre de buts en filet désert selon la distance (bins = {bins})")
+    plt.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.08, y=0, ha="left", fontsize=10, color="gray")
+
+    if save_fig==True:
+        plt.savefig(f"../../../data_science_blog/images/{start}_{end}_emptynet_dist.svg", format="svg", bbox_inches="tight")
+    plt.show()
+
+def graph_all_feature_engineering_1(df=None, start=2016, end=2022, bins=20, bin_size=10, save_fig: bool=False):
+    """
+    Tracer tous les graphiques de la section 'Feature engineering 1'
+    Input: Dataframe, bins pour 4 des 6 graphiques, année de début de la première saison (ENTRÉE MANUELLE selon df utilisé), année de début de la dernière saison (ENTRÉE MANUELLE selon df utilisé), bin_size pour les courbes de taux de buts
+    Output: 6 graphiques
+    Attention: les fonctions doivent provenir du dossier 'features' (chemin relatif) pour être sauvegardées au bon dossier.
+    """
+    # Chargé ici et non comme valeur par défaut : une valeur par défaut est évaluée à
+    # l'IMPORT du fichier, ce qui chargeait les 7 saisons à chaque « import ».
+    if df is None:
+        df = load_feat_eng_1_df(start, end)
+    graph_goal_counts_by_column(df, column="distance", start=start, end=end, bins=bins, save_fig=save_fig)
+    graph_goal_counts_by_column(df, column="angle", start=start, end=end, bins=bins, save_fig=save_fig)
+    graph_goals_per_distance_and_angle(df, start=start, end=end, bins=bins, save_fig=save_fig)
+    graph_goalrate_by_column(df, column="distance", start=start, end=end, bin_size=bin_size, save_fig=save_fig)
+    graph_goalrate_by_column(df, column="angle", start=start, end=end, bin_size=bin_size, save_fig=save_fig)
+    graph_emptynet_goals_per_distance(df, start=start, end=end, bins=bins, save_fig=save_fig)
+
+if __name__ == "__main__":
+    graph_all_feature_engineering_1(df=load_feat_eng_1_df(), start=2016, end=2022, bins=20, bin_size=10, save_fig=True)

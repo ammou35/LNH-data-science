@@ -17,6 +17,9 @@ dependencies = [
     "ipywidgets",
     "pandasai>=3.0.0",
     "wandb",
+    "xgboost>=3.2.0",
+    "scikit-learn>=1.7.2",
+    "shap>=0.49.1",
 ]
 
 [project.scripts]

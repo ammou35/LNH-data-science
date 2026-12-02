@@ -66,7 +66,14 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "processed" /
 
 # Incrémenter quand la logique change : les anciens caches (v1, v2...) sont alors ignorés
 # automatiquement et tout le monde reconstruit avec le nouveau code.
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # v2 : le cache garde toutes les colonnes (v1 de Jérémie ne gardait que les 4 requises)
+
+# Colonnes demandées par l'énoncé (partie 2, Q1) : ce que load_feat_eng_1_df retourne par défaut
+REQUIRED_COLUMNS = ["distance", "angle", "is_goal", "empty_net"]
+# Toutes les colonnes gardées dans le cache : les identifiants servent au découpage par match
+# (game_id) et à la partie 4 (jointure sur game_id + event_id, coordonnées, période...)
+ALL_COLUMNS = ["season", "game_id", "event_id", "period", "team_id", "is_home_team",
+               "event_type", "x", "y", "distance", "angle", "is_goal", "empty_net"]
 
 
 # --------------------------------------------------------------------------------------
@@ -208,11 +215,9 @@ def build_season(season: int, game_type: str = REGULAR, data_dir=None) -> pd.Dat
     # 3c. Filet désert de l'équipe qui défend (voir la fonction plus haut)
     df["empty_net"] = _empty_net_from_situation(df["situation"], df["is_home_team"])
 
-    # On garde les identifiants requis (pour le découpage par match et pour joindre les
-    # caractéristiques de la partie 4) + les caractéristiques de la partie 2
-    # Version précédente: cols = ["season", "game_id", "event_id", "period", "team_id", "is_home_team", "event_type", "x", "y", "distance", "angle", "is_goal", "empty_net"]
-    cols = ["distance", "angle", "is_goal", "empty_net"]
-    return df[cols]
+    # On garde TOUT dans le cache (identifiants + caractéristiques) ; le choix des colonnes
+    # retournées se fait dans load_feat_eng_1_df (4 colonnes requises par défaut).
+    return df[ALL_COLUMNS]
 
 
 # --------------------------------------------------------------------------------------
@@ -242,14 +247,24 @@ def load_season_shots(season: int, game_type: str = REGULAR, data_dir=None,
 
     df = build_season(season, game_type, data_dir)  # cas lent (1re fois) : on calcule
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)               # ...et on sauvegarde pour la prochaine fois
+    # Écriture atomique : on écrit dans un fichier temporaire, puis on le renomme.
+    # Si le programme est interrompu pendant l'écriture, le cache n'est jamais à moitié écrit.
+    tmp = path.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
     return df
 
 
 def load_feat_eng_1_df(start: int = 2016, end: int = 2022, game_type: str = REGULAR,
                        data_dir=None, cache_dir=None, rebuild: bool = False,
-                       drop_missing_coords: bool = True, verbose: bool = True) -> pd.DataFrame:
+                       drop_missing_coords: bool = True, verbose: bool = True,
+                       all_columns: bool = False) -> pd.DataFrame:
     """POINT D'ENTRÉE : dataframe de la partie 2 pour les saisons start..end (incluses).
+
+    all_columns=False (défaut) : seulement les 4 colonnes requises par l'énoncé
+                                 (distance, angle, is_goal, empty_net).
+    all_columns=True           : aussi les identifiants (game_id, event_id, season...) et x, y ;
+                                 nécessaire pour la partie 4 et pour l'entraînement (découpage par match).
 
     Par défaut 2016-2022 : la saison 2023-24 est le jeu de test, on ne la charge pas ici.
     drop_missing_coords : retire les tirs sans coordonnées (distance/angle impossibles).
@@ -269,10 +284,10 @@ def load_feat_eng_1_df(start: int = 2016, end: int = 2022, game_type: str = REGU
             print(f"{missing.sum()} tirs sans coordonnées retirés (sur {len(df)}).")
         df = df.loc[~missing].reset_index(drop=True)
 
-    # Tableau final
+    if verbose:
         print(f"{len(df)} tirs, saisons {start}-{end} ({game_type}). "
               f"empty_net indéterminé : {df['empty_net'].isna().sum()} événements.")
-    return df
+    return df if all_columns else df[REQUIRED_COLUMNS]
 
 
 if __name__ == "__main__":
@@ -378,13 +393,17 @@ def graph_emptynet_goals_per_distance(df, start, end, yscale: str="log", bins=20
         plt.savefig(f"../../../data_science_blog/images/{start}_{end}_emptynet_dist.svg", format="svg", bbox_inches="tight")
     plt.show()
 
-def graph_all_feature_engineering_1(df=load_feat_eng_1_df(2016,2022), start=2016, end=2022, bins=20, bin_size=10, save_fig: bool=False):
+def graph_all_feature_engineering_1(df=None, start=2016, end=2022, bins=20, bin_size=10, save_fig: bool=False):
     """
     Tracer tous les graphiques de la section 'Feature engineering 1'
     Input: Dataframe, bins pour 4 des 6 graphiques, année de début de la première saison (ENTRÉE MANUELLE selon df utilisé), année de début de la dernière saison (ENTRÉE MANUELLE selon df utilisé), bin_size pour les courbes de taux de buts
     Output: 6 graphiques
     Attention: les fonctions doivent provenir du dossier 'features' (chemin relatif) pour être sauvegardées au bon dossier.
     """
+    # Chargé ici et non comme valeur par défaut : une valeur par défaut est évaluée à
+    # l'IMPORT du fichier, ce qui chargeait les 7 saisons à chaque « import ».
+    if df is None:
+        df = load_feat_eng_1_df(start, end)
     graph_goal_counts_by_column(df, column="distance", start=start, end=end, bins=bins, save_fig=save_fig)
     graph_goal_counts_by_column(df, column="angle", start=start, end=end, bins=bins, save_fig=save_fig)
     graph_goals_per_distance_and_angle(df, start=start, end=end, bins=bins, save_fig=save_fig)

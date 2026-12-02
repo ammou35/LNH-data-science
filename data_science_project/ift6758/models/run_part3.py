@@ -25,13 +25,17 @@ import seaborn as sns
 
 rng = np.random.default_rng(6758)
 
-def save_trained_model(model, file_name:str, project_name, clf, df, test_size, start, end,     # Nom du modèle, nom du fichier en alphanumérique, nom du milestone, années de données
-                    wandb_dir = Path(__file__).resolve().parents[1],                           # Directory de wandb
-                    models_dir = Path(__file__).resolve().parent,                              # Directory des modèles, par défaut: même que le script
-                    tags:list=["model"]):
+def save_trained_model(model_name:str, file_name:str, model, df, test_size, start:int, end:int,  # Nom du modèle, nom du fichier en alphanumérique, nom du milestone, années de données
+                    project_name:str = "milestone-2",
+                    wandb_dir = Path(__file__).resolve().parents[1],                             # Directory de wandb
+                    models_dir = Path(__file__).resolve().parent,                                # Directory des modèles, par défaut: même que le script
+                    tags:list=["model"], config:dict=None):
     """
-    Sauvegarder un modèle entraîné sur les données de df.
-    Input: dataframe utilisé, nom du modèle, modèle (entraîné ou non), si on veut entraîner le modèle, taille de l'échantillon de test si entraînement, colonne cible)
+    Sauvegarder un modèle entraîné sur les données de df. NÉCESSITE: WANDB_API_KEY=[clé] dans le fichier .env
+    
+    Input: nom du modèle, nom de sauvegarde, modèle entraîné, DataFrame d'entrainement, test_size, années de données,
+    nom du projet wandb, directory de wandb, directory des modèles, tags pour wandb, config pour wandb
+    
     Output: Nouvel artifact wandb du modèle
     """ 
     # Créer les directories s'ils n'existent pas
@@ -41,11 +45,16 @@ def save_trained_model(model, file_name:str, project_name, clf, df, test_size, s
     models_dir.mkdir(parents=True, exist_ok=True)
 
     wandb.login()
-    config = {"model_name": file_name,
-              "clf": clf,
-              "df, start, end": [df, start, end],
-              "test_size": test_size
-              }
+    if config:
+        config=config
+    else:
+        config = {"model_name": file_name,
+                  "modèle": model_name,
+                 "features": [column for column in df.columns if column != "is_goal"],
+                 "df_start": start,
+                 "df_end": end,
+                 "test_size": test_size
+                 }
     run = wandb.init(name=file_name,project=project_name, job_type="train", dir=wandb_dir, config=config)
 
     # Sauvegarde le modèle localement pour créer un Artifact qui se retrouve sous le projet appelé [project_name]
@@ -60,33 +69,36 @@ def train_model(clf, model_name:str, file_name:str,
                 to_dict:bool = True,
                 save_to_wandb:bool=True, project_name:str="milestone-2", tags:list=["model"]):
     """
-    Entraîne un modèle pour prédire les buts selon toutes les colonnes du dataframe donné
-    Input: classificateur avec les paramètres souhaités, nom du modèle sur les figures, nom du fichier de sauvegarde, DataFrame d'entrainement avec les années, test_size
+    Entraîne un modèle pour prédire les buts selon toutes les colonnes du dataframe donné.
+
+    Input: classificateur avec les paramètres souhaités, nom du modèle sur les figures, nom du fichier de sauvegarde,
+    DataFrame d'entrainement avec les années, test_size,
+    Si to_dict = True, renvoie un dictionnaire du bon format pour utiliser dans plot_model_figures avec le nom de projet et les tags au besoin
+
     Output: X et y d'entraînement et de validation, modèle entraîné, probabilités des classes de la colonne cible
     
-    Si to_dict = True, renvoie un dictionnaire du bon format pour utiliser dans plot_model_figures
     """
     X = df.drop(columns="is_goal")
     y = df["is_goal"]
     X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=test_size, random_state=6758, stratify=y)
-    trained_model = clf.fit(X_train, y_train)
-    y_prob_model = trained_model.predict_proba(X_val)
+    clf.fit(X_train, y_train)
+    y_prob_model = clf.predict_proba(X_val)
 
     # Si on veut sauvegarder le modèle
     if save_to_wandb:
-        save_trained_model(model=trained_model, file_name=file_name, project_name=project_name, clf=clf, df=df, start=start, end=end, test_size=test_size, tags=tags)
+        save_trained_model(model_name=model_name, file_name=file_name, project_name=project_name, model=clf, df=df, start=start, end=end, test_size=test_size, tags=tags)
         wandb.finish()
     # Si on veut juste créer le dictionnaire pour faire les graphiques, on retourne seulement les valeurs nécessaires
     if to_dict:
         return {model_name: (y_val, y_prob_model)}
     
-    return X_train, X_val, y_train, y_val, trained_model, y_prob_model
+    return X_train, X_val, y_train, y_val, clf, y_prob_model
 
 def train_to_dict(trained_list: list):
     """
-    Regrouper les dictionnaires d'entraînement créés par train_model (to_dict=True)
+    Regrouper les dictionnaires d'entraînement créés par train_model (to_dict=True) de forme: {model_name: (y_val, y_prob_model)}
     Input: liste de dictionnaires provenant des modèles entraînés avec train_model(to_dict=True)
-    Output: dictionnaire de forme {nom: ()}
+    Output: dictionnaire de forme {nom: (y_val, y_prob_model), nom2: (y_val2, y_prob_model2) ...} pour plot_model_figures
     """
     models_dict = {}
     for each_dict in trained_list:
@@ -181,7 +193,7 @@ def plot_model_figures(models_dict,
     """
     Pour un modèle donné, tracer toutes les courbes requises
 
-    Input: Dictionnaire provenant de train_to_dict: {'nom': (y_val, y_prob)};
+    Input: Dictionnaire provenant de train_to_dict: {'nom': (y_val, y_prob), 'nom2': (y_val2, y_prob2) ...};
     start, end: entrée MANUELLE des années de début des premières et dernières saisons utilisées;
     save_fig pour sauvegarder dans le blog (il faut être positionné dans ift6758/models), nom du fichier sauvegardé
 
@@ -258,31 +270,32 @@ def plot_model_figures(models_dict,
 
 #======================================================================================================================
 # Réponse à la question 1 partie 3
-# Chargement du dataframe
-df=load_feat_eng_1_df()
+if __name__ == "__main__":
+    # Chargement du dataframe
+    df=load_feat_eng_1_df()
 
-# Réponse à la question 1 de la partie 3
-X_train1, X_val1, y_train1, y_val1, trained_model1, y_prob_model1 = train_model(LogisticRegression(), "Régression logistique (distance)", file_name=None, df=df.drop(columns=["empty_net", "angle"]), start=2016, end=2022,
-                to_dict=False, save_to_wandb=False, project_name=None, tags=None)
+    # Réponse à la question 1 de la partie 3
+    X_train1, X_val1, y_train1, y_val1, trained_model1, y_prob_model1 = train_model(LogisticRegression(), "Régression logistique (distance)", file_name=None, df=df.drop(columns=["empty_net", "angle"]), start=2016, end=2022,
+                    to_dict=False, save_to_wandb=False, project_name=None, tags=None)
 
-print()
-print(f"Accuracy du modèle de régression logistique de base selon la colonne 'distance' seulement: {metrics.accuracy_score(y_val1, trained_model1.predict(X_val1))*100:.2f}%")
-print()
+    print()
+    print(f"Accuracy du modèle de régression logistique de base selon la colonne 'distance' seulement: {metrics.accuracy_score(y_val1, trained_model1.predict(X_val1))*100:.2f}%")
+    print()
 
-#======================================================================================================================
-# Tracer les graphiques de la partie 3 (EXEMPLE PRATIQUE POUR CRÉER DES FIGURES):
-# Création du models_dict avec train_to_dict et train_model)
-# Voir docstring de train_model. file_name est le nom du modèle sauvegardé, to_dict crée le dictionnaire pour plot_model_figures, save_to_wandb sauvegarde le modèle sur wandb.
-trained_list = list((train_model(clf=LogisticRegression(), model_name="Régression logistique (distance)", file_name="reg_log_dist", df=df.drop(columns=["empty_net", "angle"]), start=2016, end=2022,
-                        to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"]),
+    #======================================================================================================================
+    # Tracer les graphiques de la partie 3 (EXEMPLE PRATIQUE POUR CRÉER DES FIGURES):
+    # Création du models_dict avec train_to_dict et train_model)
+    # Voir docstring de train_model. file_name est le nom du modèle sauvegardé, to_dict crée le dictionnaire pour plot_model_figures, save_to_wandb sauvegarde le modèle sur wandb.
+    trained_list = list((train_model(clf=LogisticRegression(), model_name="Régression logistique (distance)", file_name="reg_log_dist", df=df.drop(columns=["empty_net", "angle"]), start=2016, end=2022,
+                            to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"]),
 
-                    train_model(clf=LogisticRegression(), model_name="Régression logistique (angle)", file_name="reg_log_ang",df=df.drop(columns=["empty_net", "distance"]), start=2016, end=2022,
-                        to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"]),
+                        train_model(clf=LogisticRegression(), model_name="Régression logistique (angle)", file_name="reg_log_ang",df=df.drop(columns=["empty_net", "distance"]), start=2016, end=2022,
+                            to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"]),
 
-                    train_model(clf=LogisticRegression(), model_name="Régression logistique (distance et angle)", file_name="reg_log_dist_ang", df=df.drop(columns="empty_net"), start=2016, end=2022,
-                        to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"])
-    ))
+                        train_model(clf=LogisticRegression(), model_name="Régression logistique (distance et angle)", file_name="reg_log_dist_ang", df=df.drop(columns="empty_net"), start=2016, end=2022,
+                            to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"])
+        ))
 
-models_dict = train_to_dict(trained_list)
-plot_model_figures(models_dict=models_dict, start=2016, end=2022, save_fig=True, save_name="base_models", save_to_wandb=True)
+    models_dict = train_to_dict(trained_list)
+    plot_model_figures(models_dict=models_dict, start=2016, end=2022, save_fig=True, save_name="base_models", save_to_wandb=True)
 

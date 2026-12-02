@@ -410,3 +410,6 @@ def graph_all_feature_engineering_1(df=None, start=2016, end=2022, bins=20, bin_
     graph_goalrate_by_column(df, column="distance", start=start, end=end, bin_size=bin_size, save_fig=save_fig)
     graph_goalrate_by_column(df, column="angle", start=start, end=end, bin_size=bin_size, save_fig=save_fig)
     graph_emptynet_goals_per_distance(df, start=start, end=end, bins=bins, save_fig=save_fig)
+
+if __name__ == "__main__":
+    graph_all_feature_engineering_1(df=load_feat_eng_1_df(), start=2016, end=2022, bins=20, bin_size=10, save_fig=True)

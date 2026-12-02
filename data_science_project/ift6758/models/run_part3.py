@@ -86,7 +86,8 @@ def train_model(clf, model_name:str, file_name:str,
 
     # Si on veut sauvegarder le modèle
     if save_to_wandb:
-        save_trained_model(model_name=model_name, file_name=file_name, project_name=project_name, model=clf, df=df, start=start, end=end, test_size=test_size, tags=tags)
+        save_trained_model(model_name=model_name, file_name=file_name, project_name=project_name,
+                           model=clf, df=df, start=start, end=end, test_size=test_size, tags=tags)
         wandb.finish()
     # Si on veut juste créer le dictionnaire pour faire les graphiques, on retourne seulement les valeurs nécessaires
     if to_dict:
@@ -189,7 +190,7 @@ def plot_model_calibration(y_prob_model, y_val, model_name, ax=None):
 def plot_model_figures(models_dict,
                        start:int=2016, end:int=2022,
                        save_fig:bool=False, save_name:str="placeholder",
-                       save_to_wandb:bool=True):
+                       save_to_wandb:bool=True, config:dict=None):
     """
     Pour un modèle donné, tracer toutes les courbes requises
 
@@ -256,7 +257,10 @@ def plot_model_figures(models_dict,
             fig.savefig(images_dir / f"{start}_{end}_{save_name}_{fig_name}.svg", format="svg", bbox_inches="tight")
             
     if save_to_wandb:
-        config = {"model_name": save_name,
+        if config:
+            config=config
+        else:
+            config = {"milestone_task": save_name,
                   "df_start": start,
                   "df_end": end
                   }
@@ -296,6 +300,7 @@ if __name__ == "__main__":
                             to_dict=True, save_to_wandb=True, project_name="milestone-2", tags=["model", "part_3", "milestone_2"])
         ))
 
+    # Concaténer les dictionnaires de chaque modèle pour créer un seul dictionnaire pour plot_model_figures
     models_dict = train_to_dict(trained_list)
     plot_model_figures(models_dict=models_dict, start=2016, end=2022, save_fig=True, save_name="base_models", save_to_wandb=True)
 

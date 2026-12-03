@@ -78,19 +78,21 @@ def sklearn_compat(model):
 
 
 # fetch_model : trouve le modèle dans Wandb (registre d'abord, artefact du projet sinon),
-# le télécharge et le charge. Si un run est ouvert, use_artifact garde la trace (lignage) :
-# dans Wandb, on voit quels modèles ont servi à cette évaluation.
+# le télécharge et le charge.
 def fetch_model(api, run, label, registry_path, fallback, entity, project):
     candidates = [registry_path] + ([f"{entity}/{project}/{fallback}"] if fallback else [])
+    # try each location until we find the model; if none are found, exit with an error
     for path in candidates:
         try:
             art = api.artifact(path)
         except Exception as e:  # absent du registre / du projet : on essaie le suivant
             print(f"[{label}] introuvable : {path} ({type(e).__name__})")
             continue
+        # Si une exécution wandb est active, enregistre l'artefact dans cette exécution ; sinon, télécharge
         if run is not None:
             run.use_artifact(art)
         folder = Path(art.download())
+        # trouve le model dans l'artefact
         files = sorted(folder.glob("*.joblib")) + sorted(folder.glob("*.pkl"))
         if not files:
             raise FileNotFoundError(f"[{label}] aucun fichier .joblib/.pkl dans {path}")
@@ -102,13 +104,16 @@ def fetch_model(api, run, label, registry_path, fallback, entity, project):
 # predict : chaque modèle reçoit exactement les colonnes vues à l'entraînement
 # (feature_names_in_ : ['distance'] pour la LogReg distance, 19 colonnes pour XGBoost...).
 def predict(model, df: pd.DataFrame, label: str):
+    # recupere les features du modele
     cols = list(getattr(model, "feature_names_in_", []))
     if not cols:
         raise ValueError(f"[{label}] le modèle ne connaît pas ses colonnes (feature_names_in_ absent).")
+    # verifie que toutes les colonnes sont présentes dans l'ensemble de test
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise KeyError(f"[{label}] colonnes absentes des données de test : {missing}")
-    # to_model_dtypes : types que sklearn accepte (sans effet pour les pipelines, qui le font déjà)
+    # to_model_dtypes : types que sklearn accepte 
+    # on choisi la deuxieme colonne de predict_proba (la probabilité du but)
     return model.predict_proba(to_model_dtypes(df[cols]))[:, 1]
 
 
@@ -116,9 +121,11 @@ def predict(model, df: pd.DataFrame, label: str):
 # Données
 # --------------------------------------------------------------------------------------
 def load_test(game_type: str) -> pd.DataFrame:
+    # charge les tirs 2023-24 avec les caractéristiques de la partie 4 (feat_eng_2)
     df = load_feat_eng_2_df(TEST_SEASON, TEST_SEASON, game_type)
     if df.empty:
         raise SystemExit(f"Aucun tir pour 2023-24 ({game_type}) : les JSON bruts sont-ils téléchargés ?")
+    # verifie si c'est vraiment la saison 2023-24
     if not (df["season"].astype(int) == TEST_SEASON).all():
         raise ValueError("Des tirs d'une autre saison que 2023-24 sont dans l'ensemble de test.")
     return df.reset_index(drop=True)
@@ -134,16 +141,18 @@ def main(argv=None):
     project = os.environ.get("WANDB_PROJECT", DEFAULT_PROJECT)
 
     run = None
+    # commence un wandb run
     if not args.no_wandb_log:
         run = start_run(args.name, {"test_season": TEST_SEASON, "models": [m[0] for m in MODELS]},
                         job_type="evaluation", tags=["part7", "test"])
 
-    # 1. Modèles (téléchargés une seule fois, utilisés pour les deux ensembles de test)
+    # 1. download tous les modèles (téléchargés une seule fois, utilisés pour les deux ensembles de test)
     models = {}
     for label, registry_path, fallback in MODELS:
         model, source, meta = fetch_model(api, run, label, registry_path, fallback, entity, project)
         models[label] = (model, source, meta)
 
+    # loop a travers les deux datasets de test (saison régulière et séries éliminatoires)
     out_root = Path(args.out)
     for key, game_type, title in TEST_SETS:
         print(f"\n{'=' * 80}\nEnsemble de test : {title}\n{'=' * 80}")
@@ -151,7 +160,7 @@ def main(argv=None):
         y = df[TARGET].astype(int).to_numpy()
         print(f"{len(df)} tirs, {y.sum()} buts ({100 * y.mean():.2f} %), {df['game_id'].nunique()} matchs")
 
-        # 2. Prédictions de chaque modèle
+        # 2. Génération des prédictions de chaque modèle
         curves = {label: (y, predict(model, df, label)) for label, (model, _, _) in models.items()}
 
         # 3. Tableau de métriques (+ métriques de validation quand l'artefact les contient)
@@ -169,6 +178,8 @@ def main(argv=None):
 
         # 4. Figures
         plot_curves = curves if args.no_random else add_random_baseline(curves, y)
+        # Les quatre figures précises sont définies au sein de la fonction make_all_figures() 
+        # dans le fichier evaluation.py.
         figures = make_all_figures(plot_curves)
         out = out_root / key
         out.mkdir(parents=True, exist_ok=True)
@@ -179,10 +190,12 @@ def main(argv=None):
         table.to_csv(out / "metrics.csv")
         print(f"Figures : {out.resolve()}")
 
-        # 5. Wandb
+        # 5. upload les resultats sur Wandb
         if run is not None:
             log_figures(run, figures, prefix=f"test_{key}")
+            # upload le tableau de métriques sur Wandb (tableau avec une ligne par modèle)
             run.log({f"test_{key}/metrics": wandb.Table(dataframe=table.reset_index(names="model").astype(str))})
+            # sauvegarde les AUC pour chaque modèle et chaque ensemble de test dans le résumé du run
             run.summary.update({f"test_{key}/{label}/auc": rows[label]["auc"] for label in rows})
         for fig in figures.values():
             plt.close(fig)

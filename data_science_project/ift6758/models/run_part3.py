@@ -65,10 +65,10 @@ def save_trained_model(model_name:str, file_name:str, model, df, test_size, star
     model_artifact.add_file(artifact_path)
     wandb.log_artifact(model_artifact, tags=tags)
 
-def train_model(clf, model_name:str, file_name:str,                            
-                df, start, end, test_size=0.2, 
+def train_model(clf, model_name:str,                           
+                df, test_size=0.2, 
                 to_dict:bool = True,
-                save_to_wandb:bool=True, project_name:str="milestone-2", tags:list=["model"]):
+                ):
     """
     Entraîne un modèle pour prédire les buts selon toutes les colonnes du dataframe donné.
 
@@ -85,11 +85,6 @@ def train_model(clf, model_name:str, file_name:str,
     clf.fit(X_train, y_train)
     y_prob_model = clf.predict_proba(X_val)
 
-    # Si on veut sauvegarder le modèle
-    if save_to_wandb:
-        save_trained_model(model_name=model_name, file_name=file_name, project_name=project_name,
-                           model=clf, df=df, start=start, end=end, test_size=test_size, tags=tags)
-        wandb.finish()
     # Si on veut juste créer le dictionnaire pour faire les graphiques, on retourne seulement les valeurs nécessaires
     if to_dict:
         return {model_name: (y_val, y_prob_model)}

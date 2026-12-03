@@ -21,6 +21,7 @@ from sklearn.calibration import CalibrationDisplay
 from sklearn.linear_model import LogisticRegression
 
 import matplotlib.pyplot as plt
+from matplotlib.gridspec import GridSpec
 import seaborn as sns
 
 rng = np.random.default_rng(6758)
@@ -107,7 +108,7 @@ def train_to_dict(trained_list: list):
             models_dict[model_name]=(y_val, y_prob_model)
     return models_dict
 
-def display_roc_curve(y_prob, y_val, model_name: str, ax=None):
+def display_roc_curve(y_prob, y_val, model_name: str, ax=None, color='blue'):
   """
   Trace une courbe sans la montrer. display_dummy_curve doit être appelée à la fin.
   Input: y_val (y_test), y_prob avec predict_proba, nom du modèle
@@ -120,18 +121,20 @@ def display_roc_curve(y_prob, y_val, model_name: str, ax=None):
       name=model_name,
       plot_chance_level=False,
       despine=True,
+      curve_kwargs = {"color": color},
       ax=ax
       )
   
   return curve.ax_
 
-def display_random_curve(y_prob_uniform, y_val, start:int, end:int, ax=None):
+def display_random_curve(y_prob_uniform, y_val, start:int, end:int, ax=None, color='gray'):
   """
+  Montrer la courbe ROC du modèle aléatoire uniforme. display_roc_curve doit être appelée avant.
   Input: y_val obtenu par train_test_split, année de début et annnée de fin entrée MANUELLEMENT pour la source des données
   Output: Courbe ROC selon un échantillonage uniforme aléatoire de y
   """
   # Tracer la courbe ROC du modèle aléatoire uniforme
-  ax = display_roc_curve(y_prob_uniform, y_val, "Modèle aléatoire uniforme", ax=ax)
+  ax = display_roc_curve(y_prob_uniform, y_val, "Modèle aléatoire uniforme", ax=ax, color=color)
   fig = ax.figure
   fig.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.08, y=0, ha="left", fontsize=10, color="gray")
   ax.set(
@@ -141,7 +144,7 @@ def display_random_curve(y_prob_uniform, y_val, start:int, end:int, ax=None):
   )
   ax.legend()
 
-def plot_model_goal_rate(y_prob_model, y_val, model_name, ax=None):
+def plot_model_goal_rate(y_prob_model, y_val, model_name, ax=None, color='blue'):
     """
     Dessiner un graphique qui trace le taux de buts du modèle selon le percentile de prédiction
     Input: y_prob_model, y_val et le nom du modèle pour le graphique
@@ -155,11 +158,11 @@ def plot_model_goal_rate(y_prob_model, y_val, model_name, ax=None):
 
     # Regrouper les buts selon le percentile, la moyenne donne les True/True+False
     goal_rate = prob_df.groupby("goal_perc")["is_goal"].mean()*100
-    sns.lineplot(x=[i for i in range(0,101)], y=goal_rate, label=model_name, ax=ax)
+    sns.lineplot(x=[i for i in range(0,101)], y=goal_rate, label=model_name, ax=ax, color=color)
 
     return ax
 
-def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None):
+def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None, color='blue'):
     """
     Tracer la proportion de buts cumulée par percentile de but prédit
     Input: ax pour enchaîner les graphiques, y_prob_model, y_val
@@ -180,11 +183,11 @@ def plot_model_cumul_goals(y_prob_model, y_val, model_name, ax=None):
     cumcount_df["cumul_goals"]=cumcount_df["count"].cumsum()
     # Calculer les proportions de buts par percentile
     cumcount_df["goal_proportion"]=cumcount_df["cumul_goals"]/cumcount_df["cumul_goals"].max()
-    sns.lineplot(x=cumcount_df["goal_perc"], y=cumcount_df["goal_proportion"], label=model_name, ax=ax)
+    sns.lineplot(x=cumcount_df["goal_perc"], y=cumcount_df["goal_proportion"], label=model_name, ax=ax, color=color)
     return ax
 
-def plot_model_calibration(y_prob_model, y_val, model_name, ax=None):
-    calibration = CalibrationDisplay.from_predictions(y_val, y_prob_model[:, 1], name=model_name, ax=ax, n_bins=20)
+def plot_model_calibration(y_prob_model, y_val, model_name, ax=None, color='blue'):
+    calibration = CalibrationDisplay.from_predictions(y_val, y_prob_model[:, 1], name=model_name, ax=ax, n_bins=20, color=color)
     return calibration    
 
 def plot_model_figures(models_dict,
@@ -201,8 +204,9 @@ def plot_model_figures(models_dict,
     Output: 4 graphiques avec autant de courbes que de modèles dans le dictionnaire d'input
     (ROC, taux de buts par percentile prédit, proportion de buts par percentile prédit, courbe de calibration)
     """
-    # Classificateur aléatoire uniforme pour comparer
 
+    colors = sns.color_palette("colorblind", n_colors=len(models_dict)+1)
+    
     # Courbe ROC
     fig1, ax1 = plt.subplots()
 
@@ -221,41 +225,79 @@ def plot_model_figures(models_dict,
     fig3.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.05, y=-0.02, ha="left", fontsize=10, color="gray")
     
     # Courbes de calibration
-    fig4, ax4 = plt.subplots()
+    fig4 = plt.figure(figsize=(10, 4+len(models_dict)*2))
+
+    # Grille qui s'ajuste en fonction du nombre de modèles, Claude.IA utilisé (voir annexe Jérémie)
+    # models_dict + 1 pour le modèle aléatoire uniforme
+    gs = GridSpec(2 + (len(models_dict)+2) // 2, 2)
+    ax4 = fig4.add_subplot(gs[:2, :2])
+    grid_positions = [(2 + i // 2, i % 2) for i in range(len(models_dict)+1)]
     ax4.set(ylim=(0,1), xlim=(0,1),
             title="Courbe de calibration",
             ylabel="Proportion des positifs", xlabel="Probabilité moyenne prédite")
     fig4.suptitle(f"Source des données: API officielle de la LNH (saisons {start}-{start+1} à {end}-{end+1})", x=0.05, y=-0.02, ha="left", fontsize=10, color="gray")
-    
-    for name, (y_val, y_prob_model) in models_dict.items():
-        display_roc_curve(y_prob_model, y_val, name, ax=ax1)
-        plot_model_goal_rate(y_prob_model, y_val, name, ax=ax2)
-        plot_model_cumul_goals(y_prob_model, y_val, name, ax=ax3)
-        plot_model_calibration(y_prob_model, y_val, name, ax=ax4)
+
+    # Tracer toutes les courbes pour les modèles
+    calibration_displays={}
+    for i, (name, (y_val, y_prob_model)) in enumerate(models_dict.items()):
+        color = colors[i]
+        display_roc_curve(y_prob_model, y_val, name, ax=ax1, color=color)
+        plot_model_goal_rate(y_prob_model, y_val, name, ax=ax2, color=color)
+        plot_model_cumul_goals(y_prob_model, y_val, name, ax=ax3, color=color)
+        calib = plot_model_calibration(y_prob_model, y_val, name, ax=ax4, color=color)
+        calibration_displays[name] = calib
+
+    # Ajouter les histogrammes sous la courbe de calibration - source : https://scikit-learn.org/stable/auto_examples/calibration/plot_compare_calibration.html
+    for i, (name, (_, _)) in enumerate(list(models_dict.items())):
+        row, col = grid_positions[i]
+        ax = fig4.add_subplot(gs[row, col])
+        ax.hist(
+                calibration_displays[name].y_prob,
+                range=(0, 1), bins=10, label=name, color=colors[i]
+        )
+        ax.set(title=name, xlabel="Probabilité moyenne prédite", ylabel="Décompte")  
+
 
     # Échantillonage aléatoire de probabilités avec une distribution uniforme
     random_prob = [(1-i, i) for i in rng.uniform(0.00, 1.00, size=len(y_val))]
     y_prob_uniform = np.array(random_prob)
     dummy_name = "Modèle aléatoire uniforme"
 
-    display_random_curve(y_val=y_val, y_prob_uniform=y_prob_uniform, start=start, end=end, ax=ax1)
-    plot_model_goal_rate(y_prob_uniform, y_val, model_name=dummy_name, ax=ax2)
-    plot_model_cumul_goals(y_prob_uniform, y_val, model_name=dummy_name, ax=ax3)
-    plot_model_calibration(y_prob_uniform, y_val, model_name=dummy_name, ax=ax4)
+    # Tracer les courbes de référence
+    display_random_curve(y_val=y_val, y_prob_uniform=y_prob_uniform, start=start, end=end, ax=ax1, color=colors[len(models_dict)])
+    plot_model_goal_rate(y_prob_uniform, y_val, model_name=dummy_name, ax=ax2, color=colors[len(models_dict)])
+    plot_model_cumul_goals(y_prob_uniform, y_val, model_name=dummy_name, ax=ax3, color=colors[len(models_dict)])
+    dummy_calib = plot_model_calibration(y_prob_uniform, y_val, model_name=dummy_name, ax=ax4, color=colors[len(models_dict)])
+    
+    # Histogramme du modèle aléatoire uniforme
+    row, col = grid_positions[len(models_dict)]
+    ax = fig4.add_subplot(gs[row, col])
+    ax.hist(
+            dummy_calib.y_prob,
+            range=(0, 1), bins=10, label=dummy_name, color=colors[len(models_dict)]
+    )
+    ax.set(xlabel="Probabilité moyenne prédite", ylabel="Décompte", title=dummy_name)
 
+    # Layout des histogrammes
+    fig4.tight_layout()
+
+    # Grille et légende pour les graphiques autres que la courbe ROC
     for ax in (ax2, ax3, ax4):
         ax.grid()
         ax.legend()
 
+    # Dict que peut afficher wandb
     figs = {"AUC-ROC": fig1, "goal_rate": fig2, "cumul_goals": fig3, "calibration": fig4}
 
+    # Sauvegarder les figures localement pour le blog
     if save_fig:
         # Utilisation de l'IA pour faire un chemin absolu, voir annexe (Jérémie)
         images_dir = Path(__file__).resolve().parents[3] / "data_science_blog" / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
         for fig_name, fig in figs.items():
             fig.savefig(images_dir / f"{start}_{end}_{save_name}_{fig_name}.svg", format="svg", bbox_inches="tight")
-            
+
+    # Sauvegarder les figures dans un run sur wandb
     if save_to_wandb:
         if config:
             config=config

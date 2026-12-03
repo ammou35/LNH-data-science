@@ -1,41 +1,29 @@
 """Partie 4 : Feature Engineering II.
 
-But
-    Enrichir chaque tir de la partie 2 avec de l'information sur le contexte du jeu :
-    temps, type de tir, événement précédent, rebond, vitesse et (bonus) avantage numérique.
+Enrichit chaque tir de la partie 2 avec le contexte du jeu : temps, type de tir, événement
+précédent, rebond, vitesse et (bonus) avantage numérique.
 
-Comment
-    - Les caractéristiques de la partie 2 (distance, angle, is_goal, empty_net, x, y...)
-      viennent de load_feat_eng_1_df (feat_eng_1_fast.py, version de base).
-    - Le reste demande TOUS les événements du match (mises au jeu, mises en échec, pénalités...),
-      que la partie 2 a jetés. On relit donc les JSON bruts, une fois par saison, et on
-      joint le résultat aux tirs de la partie 2 sur (game_id, event_id).
-    - Même principe de vitesse que la partie 2 : boucle Python sur les événements, calculs
-      pandas une seule fois par saison, cache Parquet par saison.
-
-Questions couvertes
-    Q1 : game_seconds, period, x, y, distance, angle, shot_type
-    Q2 : last_event_type, last_event_x, last_event_y, time_since_last_event, distance_from_last_event
-    Q3 : rebound, angle_change, speed
-    Q4 (bonus) : pp_elapsed_seconds, friendly_skaters, opposing_skaters (suivi des pénalités,
-                 SANS le situationCode) + comparaison avec le situationCode
-    Q5 : envoi du match 2017021065 dans Wandb (log_wpg_wsh_table)
-
-Organisation du fichier (de bas en haut)
+Organisation du fichier
     _secs, _game_seconds, _chrono   temps "MM:SS" -> secondes, tri chronologique des événements
     _Penalty, PenaltyTracker        (bonus) suivi des pénalités -> patineurs sur la glace
     _game_rows                      JSON d'un match -> une ligne par tir avec son contexte
-    build_season                    une saison : jointure avec la partie 2 + calculs (Q2, Q3)
-    load_season, load_feat_eng_2_df cache Parquet + point d'entrée  <- LA fonction à utiliser
+    Tache4                          une méthode par question (question1 ... question5)
+    load_feat_eng_2_df              cache Parquet par saison + point d'entrée  <- LA fonction à utiliser
     compare_with_situation          (bonus) accord avec le situationCode
-    log_wpg_wsh_table               (Q5) envoi du match 2017021065 dans Wandb
     features_markdown               liste des caractéristiques pour le blogue
 
 Utilisation
+    # dataframe final (avec cache, rapide) : ce qu'utilise l'entraînement (models/data.py)
     from ift6758.features.feat_eng_2 import load_feat_eng_2_df
     df = load_feat_eng_2_df(2016, 2022)
 
-    # ou en ligne de commande (depuis data_science_project/)
+    # question par question (sans cache)
+    t = Tache4(2017, 2017)
+    t.question1(); t.question2(); t.question3(); t.question4()
+    df = t.result()
+    t.question5()                    # envoi du match 2017021065 dans Wandb
+
+    # en ligne de commande (depuis data_science_project/)
     uv run python -m ift6758.features.feat_eng_2 --compare-situation --features-md
     uv run python -m ift6758.features.feat_eng_2 --log-wpg-wsh      # question 5 (Wandb)
 """
@@ -417,89 +405,149 @@ def _game_rows(game: dict) -> list[dict]:
 
 
 # ======================================================================================
-# 4. Une saison : jointure avec la partie 2 + calculs vectorisés
+# 4. Tache4 : une méthode par question
 # ======================================================================================
-def build_season(season: int, game_type: str = REGULAR, data_dir=None) -> pd.DataFrame:
-    """Construit les caractéristiques de la partie 4 pour une saison (sans cache).
+# Colonnes finales, dans l'ordre : identifiants, caractéristiques (ordre de FEATURES), cible,
+# puis les colonnes de comparaison du bonus (sc_* : jamais utilisées pour entraîner).
+FINAL_COLUMNS = ["season", "game_id", "event_id", "team_id", "is_home_team", "event_type",
+                 *[c for c in FEATURES if c != "is_goal"], "is_goal",
+                 "sc_friendly_skaters", "sc_opposing_skaters", "sc_goalie_pulled"]
 
-    Étapes :
-      1. tirs de la partie 2 (distance, angle, is_goal, empty_net...) ;
-      2. contexte de chaque tir, en relisant tous les événements (_game_rows) ;
-      3. jointure des deux sur (game_id, event_id) ;
-      4. calculs vectorisés sur toute la saison : Q2, Q3, et colonnes de comparaison du bonus.
+
+class Tache4:
+    """Construit les caractéristiques de la partie 4, une question à la fois.
+
+    __init__   charge les tirs de la partie 2 et lit une seule fois les JSON bruts
+    question1  temps du match, type de tir (période, x, y, distance, angle viennent de la partie 2)
+    question2  événement précédent : type, coordonnées, temps écoulé, distance
+    question3  rebond, changement d'angle, vitesse
+    question4  (bonus) avantage numérique et nombre de patineurs, + colonnes de comparaison
+    question5  envoi du match 2017021065 dans Wandb
+    result     le dataframe final, colonnes dans l'ordre de FINAL_COLUMNS
+
+    Les questions 2 à 4 utilisent les colonnes des questions précédentes : les appeler dans l'ordre.
     """
-    # Caractéristiques de la partie 2 (distance, angle, is_goal, empty_net, x, y...)
-    base = load_feat_eng_1_df(season, season, game_type, data_dir=data_dir, verbose=False,
-                              all_columns=True)  # identifiants nécessaires pour la jointure
 
-    # Contexte : même principe qu'à la partie 2, on accumule toutes les lignes dans une liste
-    rows = []
-    for f in _iter_game_files(season, game_type, data_dir):
-        rows.extend(_game_rows(json.loads(f.read_text())))
-    ctx = pd.DataFrame(rows)
+    # __init__ : charge les données une seule fois.
+    #   self.df      : les tirs de la partie 2 (distance, angle, is_goal, empty_net + identifiants) ;
+    #                  chaque question y ajoute ses colonnes.
+    #   self.context : pour chaque tir, ce que seuls les JSON bruts contiennent (type de tir,
+    #                  événement précédent, état des pénalités), lu en UN seul passage sur tous
+    #                  les événements de chaque match (_game_rows).
+    def __init__(self, start: int = 2016, end: int = 2022, game_type: str = REGULAR, data_dir=None):
+        self.start, self.end, self.game_type = start, end, game_type
 
+        # Tirs de la partie 2 ; all_columns=True : identifiants nécessaires pour les jointures
+        self.df = load_feat_eng_1_df(start, end, game_type, data_dir=data_dir, verbose=False,
+                                     all_columns=True)
+
+        # Contexte : même principe qu'à la partie 2, on accumule toutes les lignes dans une liste
+        rows = []
+        for season in range(start, end + 1):
+            for f in _iter_game_files(season, game_type, data_dir):
+                rows.extend(_game_rows(json.loads(f.read_text())))
+        self.context = pd.DataFrame(rows)
+
+    # _add_context : ajoute à self.df certaines colonnes du contexte, tir par tir.
     # how="left" : on garde exactement les tirs de la partie 2 (ceux sans coordonnées en sont
     # déjà retirés). validate="one_to_one" : erreur si un tir apparaissait deux fois.
-    df = base.merge(ctx, on=["game_id", "event_id"], how="left", validate="one_to_one")
+    def _add_context(self, columns: list[str]):
+        keys = ["game_id", "event_id"]
+        self.df = self.df.merge(self.context[keys + columns], on=keys, how="left", validate="one_to_one")
 
-    # Q2 : temps et distance depuis l'événement précédent.
+    # question1 : temps du match en secondes et type de tir.
+    # period, x, y, distance et angle sont déjà dans les tirs de la partie 2.
+    def question1(self):
+        self._add_context(["game_seconds", "shot_type"])
+
+    # question2 : informations sur l'événement juste avant le tir (n'importe quel type).
     # Distance : coordonnées brutes des deux événements (même repère), pas besoin de la direction.
-    df["time_since_last_event"] = (df["game_seconds"] - df["last_event_game_seconds"]).astype("Float64")
-    df["distance_from_last_event"] = np.sqrt((df["x"] - df["last_event_x"]) ** 2
-                                             + (df["y"] - df["last_event_y"]) ** 2)
+    def question2(self):
+        self._add_context(["last_event_type", "last_event_x", "last_event_y", "last_event_game_seconds"])
+        df = self.df
+        df["time_since_last_event"] = (df["game_seconds"] - df["last_event_game_seconds"]).astype("Float64")
+        df["distance_from_last_event"] = np.sqrt((df["x"] - df["last_event_x"]) ** 2
+                                                 + (df["y"] - df["last_event_y"]) ** 2)
 
-    # Q3 : rebond = l'événement juste avant est un tir cadré (le gardien l'a arrêté)
-    df["rebound"] = df["last_event_type"].eq("shot-on-goal").fillna(False).astype(bool)
+    # question3 : rebond, changement d'angle et vitesse (utilise les colonnes de question2).
+    def question3(self):
+        # zone + côté défendu : nécessaires pour trouver le filet attaqué (direction d'attaque)
+        self._add_context(["zone", "home_team_defending_side"])
+        df = self.df
 
-    # Angle du tir précédent par rapport au MÊME filet que le tir actuel :
-    # on a besoin de la direction d'attaque (même fonction que la partie 2).
-    attack_dir = infer_attack_direction(df.assign(season=df["season"].astype(int)))
-    last_dx = NET_X - df["last_event_x"] * attack_dir
-    last_angle = np.rad2deg(np.arctan2(np.abs(df["last_event_y"]), last_dx))
-    # changement d'angle seulement pour les rebonds, 0 sinon (définition de l'énoncé)
-    df["angle_change"] = np.where(df["rebound"], np.abs(df["angle"] - last_angle), 0.0)
+        # rebond = l'événement juste avant est un tir cadré (le gardien l'a arrêté)
+        df["rebound"] = df["last_event_type"].eq("shot-on-goal").fillna(False).astype(bool)
 
-    # vitesse : distance / temps ; un temps de 0 s donnerait une division par zéro -> manquant
-    t = df["time_since_last_event"].where(df["time_since_last_event"] > 0)
-    df["speed"] = df["distance_from_last_event"] / t
+        # Angle du tir précédent par rapport au MÊME filet que le tir actuel :
+        # on a besoin de la direction d'attaque (même fonction que la partie 2).
+        attack_dir = infer_attack_direction(df.assign(season=df["season"].astype(int)))
+        last_dx = NET_X - df["last_event_x"] * attack_dir
+        last_angle = np.rad2deg(np.arctan2(np.abs(df["last_event_y"]), last_dx))
+        # changement d'angle seulement pour les rebonds, 0 sinon (définition de l'énoncé)
+        df["angle_change"] = np.where(df["rebound"], np.abs(df["angle"] - last_angle), 0.0)
 
-    # Pour la comparaison du bonus SEULEMENT (pas une caractéristique d'entraînement).
-    # situationCode = [gardien visiteur][patineurs visiteurs][patineurs locaux][gardien local] (pas une caractéristique d'entraînement) :
-    # nombre de patineurs selon le situationCode, du point de vue de l'équipe qui tire.
-    code = df["situation"].astype("string")
-    ok = code.str.fullmatch(r"\d{4}").fillna(False)
-    away_sk = pd.to_numeric(code.str[1].where(ok), errors="coerce")
-    home_sk = pd.to_numeric(code.str[2].where(ok), errors="coerce")
-    home = df["is_home_team"].astype("boolean")
-    df["sc_friendly_skaters"] = np.where(home, home_sk, away_sk)
-    df["sc_opposing_skaters"] = np.where(home, away_sk, home_sk)
-    df.loc[~ok | home.isna(), ["sc_friendly_skaters", "sc_opposing_skaters"]] = np.nan
-    # gardien retiré (chiffre du gardien = 0) d'un côté ou de l'autre : cause connue de désaccord
-    df["sc_goalie_pulled"] = (code.str[0].eq("0") | code.str[3].eq("0")).fillna(False).astype(bool) & ok
+        # vitesse : distance / temps ; un temps de 0 s donnerait une division par zéro -> manquant
+        t = df["time_since_last_event"].where(df["time_since_last_event"] > 0)
+        df["speed"] = df["distance_from_last_event"] / t
 
-    # Colonnes finales : identifiants, caractéristiques (ordre de FEATURES), cible, comparaison
-    keep = ["season", "game_id", "event_id", "team_id", "is_home_team", "event_type",
-            *[c for c in FEATURES if c != "is_goal"], "is_goal",
-            "sc_friendly_skaters", "sc_opposing_skaters", "sc_goalie_pulled"]
-    return df[keep]
+    # question4 (bonus) : avantage numérique et nombre de patineurs, calculés par le suivi des
+    # pénalités (PenaltyTracker, SANS le situationCode). On ajoute aussi, pour la comparaison
+    # demandée seulement, les nombres lus dans le situationCode (colonnes sc_*).
+    def question4(self):
+        self._add_context(["pp_elapsed_seconds", "friendly_skaters", "opposing_skaters", "situation"])
+        df = self.df
+
+        # situationCode = [gardien visiteur][patineurs visiteurs][patineurs locaux][gardien local] ;
+        # nombre de patineurs selon le situationCode, du point de vue de l'équipe qui tire
+        code = df["situation"].astype("string")
+        ok = code.str.fullmatch(r"\d{4}").fillna(False)
+        away_sk = pd.to_numeric(code.str[1].where(ok), errors="coerce")
+        home_sk = pd.to_numeric(code.str[2].where(ok), errors="coerce")
+        home = df["is_home_team"].astype("boolean")
+        df["sc_friendly_skaters"] = np.where(home, home_sk, away_sk)
+        df["sc_opposing_skaters"] = np.where(home, away_sk, home_sk)
+        df.loc[~ok | home.isna(), ["sc_friendly_skaters", "sc_opposing_skaters"]] = np.nan
+        # gardien retiré (chiffre du gardien = 0) d'un côté ou de l'autre : cause connue de désaccord
+        df["sc_goalie_pulled"] = (code.str[0].eq("0") | code.str[3].eq("0")).fillna(False).astype(bool) & ok
+
+    # result : le dataframe final, seulement les colonnes utiles, dans l'ordre de FINAL_COLUMNS
+    # (les colonnes d'aide comme zone ou situation sont retirées).
+    def result(self) -> pd.DataFrame:
+        return self.df[FINAL_COLUMNS]
+
+    # run_all : les questions 1 à 4 dans l'ordre, puis le dataframe final.
+    def run_all(self) -> pd.DataFrame:
+        self.question1()
+        self.question2()
+        self.question3()
+        self.question4()
+        return self.result()
+
+    # question5 : envoie les tirs du match 2017021065 (Winnipeg - Washington, 12 mars 2018),
+    # avec toutes les caractéristiques, comme Table Wandb. Il faut avoir appelé les questions 1 à 4
+    # et chargé la saison 2017. L'énoncé demande exactement ce nom d'artefact et un seul envoi.
+    def question5(self, game_id: int = 2017021065, name: str = "wpg_v_wsh_2017021065"):
+        log_wpg_wsh_table(self.result(), game_id, name)
 
 
 # ======================================================================================
 # 5. Cache et point d'entrée
 # ======================================================================================
+# build_season : une saison complète, sans cache (les 4 questions avec Tache4).
+def build_season(season: int, game_type: str = REGULAR, data_dir=None) -> pd.DataFrame:
+    return Tache4(season, season, game_type, data_dir).run_all()
+
+
+# _cache_path : fichier cache d'une saison, ex. processed/feat_eng_2/2017_regular_v2.parquet.
 def _cache_path(season, game_type, cache_dir) -> Path:
-    """Fichier cache d'une saison, ex. processed/feat_eng_2/2017_regular_v2.parquet."""
     cache_dir = Path(cache_dir or os.environ.get("FEAT_ENG_2_CACHE", DEFAULT_CACHE_DIR))
     return cache_dir / f"{season}_{game_type}_v{CACHE_VERSION}.parquet"
 
 
+# load_season : une saison, avec cache. Lit le Parquet s'il existe, sinon construit puis sauvegarde.
+# rebuild=True : ignore le cache (à faire après avoir modifié le code sans changer CACHE_VERSION).
 def load_season(season: int, game_type: str = REGULAR, data_dir=None, cache_dir=None,
                 rebuild: bool = False) -> pd.DataFrame:
-    """Une saison, avec cache : lit le Parquet s'il existe, sinon construit puis sauvegarde.
-
-    rebuild=True : ignore le cache (à faire après avoir modifié le code sans changer CACHE_VERSION).
-    Note : build_season utilise aussi le cache de la partie 2 pour les tirs de base.
-    """
     path = _cache_path(season, game_type, cache_dir)
     if path.exists() and not rebuild:
         return pd.read_parquet(path)                # cas rapide : déjà calculé
@@ -513,13 +561,12 @@ def load_season(season: int, game_type: str = REGULAR, data_dir=None, cache_dir=
     return df
 
 
+# load_feat_eng_2_df : POINT D'ENTRÉE, dataframe de la partie 4 pour les saisons start..end
+# (incluses). Utilisé par l'entraînement (models/data.py, --data feat_eng_2).
+# Par défaut 2016-2022 : la saison 2023-24 (test) n'est chargée qu'à la partie 7.
 def load_feat_eng_2_df(start: int = 2016, end: int = 2022, game_type: str = REGULAR,
                        data_dir=None, cache_dir=None, rebuild: bool = False,
                        verbose: bool = True) -> pd.DataFrame:
-    """POINT D'ENTRÉE : dataframe de la partie 4 pour les saisons start..end (incluses).
-
-    Par défaut 2016-2022 : la saison 2023-24 (test) n'est chargée qu'à la partie 7.
-    """
     # Charge chaque saison (cache ou construction) et les empile en un seul tableau
     df = pd.concat([load_season(s, game_type, data_dir, cache_dir, rebuild)
                     for s in range(start, end + 1)], ignore_index=True)
@@ -593,6 +640,7 @@ def features_markdown() -> str:
     return "\n".join(lines)
 
 
+# Exécuté seulement quand on lance le fichier directement (pas lors d'un import)
 if __name__ == "__main__":
     # Ligne de commande : uv run python -m ift6758.features.feat_eng_2 [options]
     import argparse

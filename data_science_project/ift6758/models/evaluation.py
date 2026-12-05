@@ -26,16 +26,16 @@ RANDOM_BASELINE = "Aléatoire (uniforme)"
 #   brier     : erreur quadratique moyenne des probabilités (plus bas = mieux)
 #   accuracy@0.5 : précision si on dit « but » au-dessus de 50 % ; trompeuse ici (voir partie 3)
 #   mean_pred vs goal_rate : un modèle bien calibré prédit en moyenne le vrai taux de buts
-def compute_metrics(y, p) -> dict:
-    y, p = np.asarray(y, dtype=int), np.asarray(p, dtype=float)
+def compute_metrics(y_true, y_proba) -> dict:
+    y_true, y_proba = np.asarray(y_true, dtype=int), np.asarray(y_proba, dtype=float)
     return {
-        "auc": roc_auc_score(y, p),
-        "log_loss": log_loss(y, p, labels=[0, 1]),
-        "brier": brier_score_loss(y, p),
-        "accuracy@0.5": float(((p >= 0.5) == y).mean()),
-        "mean_pred": float(p.mean()),
-        "goal_rate": float(y.mean()),
-        "n": int(len(y)),
+        "auc": roc_auc_score(y_true, y_proba),
+        "log_loss": log_loss(y_true, y_proba, labels=[0, 1]),
+        "brier": brier_score_loss(y_true, y_proba),
+        "accuracy@0.5": float(((y_proba >= 0.5) == y_true).mean()),
+        "mean_pred": float(y_proba.mean()),
+        "goal_rate": float(y_true.mean()),
+        "n": int(len(y_true)),
     }
 
 

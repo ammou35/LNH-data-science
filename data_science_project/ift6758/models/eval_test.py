@@ -27,6 +27,7 @@ import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
+import torch
 
 from ift6758.data.nhl import PLAYOFFS, REGULAR
 from ift6758.features.feat_eng_2 import load_feat_eng_2_df
@@ -39,11 +40,11 @@ TEST_SEASON = 2023
 # Modèles à évaluer : (légende, chemin dans le registre, artefact de secours dans le projet).
 # Le secours sert si le modèle n'est pas (encore) lié au registre.
 MODELS = [
-    ("LogReg (distance)", "wandb-registry-model/part3-logreg:reg_log_dist", "reg_log_dist:latest"),
-    ("LogReg (angle)", "wandb-registry-model/part3-logreg:reg_log_ang", "reg_log_ang:latest"),
-    ("LogReg (distance + angle)", "wandb-registry-model/part3-logreg:reg_log_dist_ang", "reg_log_dist_ang:latest"),
+    ("Régression logistique (distance)", "wandb-registry-model/part3-logreg:reg_log_dist", "reg_log_dist:latest"),
+    ("Régression logistique (angle)", "wandb-registry-model/part3-logreg:reg_log_ang", "reg_log_ang:latest"),
+    ("Régression logistique (distance + angle)", "wandb-registry-model/part3-logreg:reg_log_dist_ang", "reg_log_dist_ang:latest"),
     # Partie 5 : décommenter et compléter quand le modèle est enregistré
-    # ("Meilleur XGBoost (partie 5)", "wandb-registry-model/part5-best:best", None),
+    ("Meilleur XGBoost (partie 5)", "wandb-registry-model/part5-best:best", "model-xgb-q3:best"),
     ("Meilleur modèle (partie 6)", "wandb-registry-model/part6-best:best", "model-xgb-all-tuned:latest"),
 ]
 
@@ -60,6 +61,7 @@ def parse_args(argv=None):
     p.add_argument("--no-random", action="store_true", help="ne pas tracer la référence aléatoire")
     p.add_argument("--no-wandb-log", action="store_true",
                    help="ne pas créer de run Wandb (les modèles sont quand même téléchargés de Wandb)")
+    p.add_argument("--tabfm-only", action="store_false", help="inclus seulement le modèle de fondation TabFM")
     p.add_argument("--name", default="part7-test-evaluation")
     return p.parse_args(argv)
 
@@ -143,14 +145,33 @@ def main(argv=None):
     run = None
     # commence un wandb run
     if not args.no_wandb_log:
-        run = start_run(args.name, {"test_season": TEST_SEASON, "models": [m[0] for m in MODELS]},
-                        job_type="evaluation", tags=["part7", "test"])
+        model_labels = [m[0] for m in MODELS]
+        tags = ["part7", "test"]
+
+        if args.tabfm_only:
+            models_labels = ["TabFMClassifier"]
+            tags = ["part8", "test"]
+
+        run = start_run(args.name, {"test_season": TEST_SEASON, "models": model_labels},
+                        job_type="evaluation", tags=tags)
 
     # 1. download tous les modèles (téléchargés une seule fois, utilisés pour les deux ensembles de test)
     models = {}
+
     for label, registry_path, fallback in MODELS:
         model, source, meta = fetch_model(api, run, label, registry_path, fallback, entity, project)
         models[label] = (model, source, meta)
+
+    if args.tabfm_only:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = tabfm_v1_0_0.load(model_type="classification", device=device)
+        clf = TabFMClassifier(
+            model=model,
+            max_num_rows=5_000,  # context rows per ensemble member
+            n_estimators=8,  # number of ensemble members
+            random_state=0,
+        )
+        models["TabFMClassifier"] = (clf, None, None)
 
     # loop a travers les deux datasets de test (saison régulière et séries éliminatoires)
     out_root = Path(args.out)
@@ -161,12 +182,12 @@ def main(argv=None):
         print(f"{len(df)} tirs, {y.sum()} buts ({100 * y.mean():.2f} %), {df['game_id'].nunique()} matchs")
 
         # 2. Génération des prédictions de chaque modèle
-        curves = {label: (y, predict(model, df, label)) for label, (model, _, _) in models.items()}
+        curves = {label: (y, predict(model, df, label)) if label != "TabFMClassifier" else for label, (model, _, _) in models.items()}
 
         # 3. Tableau de métriques (+ métriques de validation quand l'artefact les contient)
         rows = {}
-        for label, (yy, p) in curves.items():
-            m = compute_metrics(yy, p)
+        for label, (y_true, y_proba) in curves.items():
+            m = compute_metrics(y_true, y_proba)
             meta = models[label][2]
             if "val/auc" in meta:
                 m["val_auc"] = meta["val/auc"]

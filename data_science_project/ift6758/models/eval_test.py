@@ -42,8 +42,7 @@ MODELS = [
     ("LogReg (distance)", "wandb-registry-model/part3-logreg:reg_log_dist", "reg_log_dist:latest"),
     ("LogReg (angle)", "wandb-registry-model/part3-logreg:reg_log_ang", "reg_log_ang:latest"),
     ("LogReg (distance + angle)", "wandb-registry-model/part3-logreg:reg_log_dist_ang", "reg_log_dist_ang:latest"),
-    # Partie 5 : décommenter et compléter quand le modèle est enregistré
-    # ("Meilleur XGBoost (partie 5)", "wandb-registry-model/part5-best:best", None),
+    ("Meilleur XGBoost (partie 5)", "wandb-registry-model/part5-best:best", "model-xgb-q3:latest"),
     ("Meilleur modèle (partie 6)", "wandb-registry-model/part6-best:best", "model-xgb-all-tuned:latest"),
 ]
 

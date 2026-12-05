@@ -205,14 +205,14 @@ class Tache4:
                             friendly = away_skaters
                             opposing = home_skaters
 
-                        elapsed = 0
+                        advantage_time = 0
                         if power_play_start is not None:
-                            elapsed = seconds - power_play_start
+                            advantage_time = seconds - power_play_start
 
                         rows.append({
                             "game_id": game["id"],
                             "event_id": event["eventId"],
-                            "pp_elapsed_seconds": elapsed,
+                            "advantage_seconds": advantage_time,
                             "friendly_skaters": friendly,
                             "opposing_skaters": opposing
                         })

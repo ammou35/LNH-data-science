@@ -1,4 +1,3 @@
-
 from scipy.stats import loguniform, randint, uniform
 from sklearn.feature_selection import SelectFromModel
 from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split, RandomizedSearchCV
@@ -14,7 +13,7 @@ class Tache5:
         X = df[[
             "shot_distance", "shot_angle", "game_seconds", "period", "x", "y", "shot_type", "last_event_type",
             "last_event_x", "last_event_y", "time_since_last_event", "distance_from_last_event",
-            "rebound", "shot_angle_change", "speed", "pp_elapsed_seconds", "friendly_skaters", "opposing_skaters"
+            "rebound", "shot_angle_change", "speed", "advantage_seconds", "friendly_skaters", "opposing_skaters"
         ]]
 
         self.X = pd.get_dummies(X, columns=["shot_type", "last_event_type"]).replace([np.inf, -np.inf], np.nan)

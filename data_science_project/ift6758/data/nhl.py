@@ -118,7 +118,6 @@ def get_game(
             # Utiliser les listes d'événements
             c_events = cached_game["plays"]
             p_events = pinged["plays"]
-            print(len(c_events), len(p_events))
 
             # Comparer les listes
             if len(p_events) == 0:

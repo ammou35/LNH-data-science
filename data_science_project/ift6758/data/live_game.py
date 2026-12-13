@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from IPython.display import display
 from ift6758.data import get_game
 from ift6758.features.feat_eng_1_fast import _empty_net_from_situation, _shot_rows
 from ift6758.data.tidy_data import infer_attack_direction
@@ -18,7 +19,8 @@ def ping_game(game_id: str,) -> dict | None:
     game_info = {}
     game_info["home_team_name"] = raw_game["homeTeam"]["commonName"]["default"]
     game_info["away_team_name"] = raw_game["awayTeam"]["commonName"]["default"]
-    game_info["curent_period"] = raw_game["periodDescriptor"]["number"]
+    game_info["intermission"] = raw_game["clock"]["inIntermission"]
+    game_info["current_period"] = raw_game["periodDescriptor"]["number"]
     game_info["time_left"] = raw_game["clock"]["timeRemaining"]
     game_info["home_team_score"] = raw_game["homeTeam"]["score"]
     game_info["away_team_score"] = raw_game["awayTeam"]["score"]

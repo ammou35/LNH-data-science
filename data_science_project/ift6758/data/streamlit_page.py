@@ -7,6 +7,10 @@ import joblib
 from dotenv import load_dotenv
 load_dotenv()
 
+# Pris du TP demo_gcp, frontend/app.py
+# L'adresse du backend vient de l'environnement : elle change selon l'endroit où l'app tourne.
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8081")
+
 WANDB_API_KEY = os.environ["WANDB_API_KEY"]
 
 st.title("Play-by-play de la LNH")

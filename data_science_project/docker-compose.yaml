@@ -1,26 +1,30 @@
 # docker-compose.yaml
 
 services:
-  streamlit:
+  streamlit:                               # C'est le frontend
     build:
       context: ./
       dockerfile: ./Dockerfile
-#      args:
-#        ARG: <ARG>
-#    image: ift6758/streamlit:<TAG>
-#    ports:
-#      - <STREAMLIT_PORT>:<STREAMLIT_PORT>
-#    environment:
-#      DOCKER_ENV_VAR: ${LOCAL_ENV_VAR}
+      args:
+        ARG: <ARG>
+    image: ift6758/streamlit:latest
+    ports:
+      - "8080:${PORT:-8080}"
+    environment:
+      STERAMLIT_URL: https://streamlit:8080
+      # DOCKER_ENV_VAR: ${LOCAL_ENV_VAR}
+    # Comme dans le TP demo_gcp, docker-compose.yaml
+    depends_on:
+      - serving                            # Il faut que Flask soit démarré avant
 ###### IFT6758 only: uncomment below to add the serving container to your docker compose
-##  serving:
-##    build:
-##      context: ./
-##      dockerfile: ./Dockerfile.serving
-##      args:
-##        ARG: <ARG>
-##    image: ift6758/serving:<TAG>
-##    ports:
-##      - <SERVING_PORT>:<SERVING_PORT>
-##    environment:
-##      OTHER_DOCKER_ENV_VAR: ${OTHER_LOCAL_ENV_VAR}
+  serving:                                 # C'est le backend
+    build:
+      context: ./
+      dockerfile: ./Dockerfile.serving
+      args:
+        ARG: <ARG>
+    image: ift6758/serving:latest
+    ports:
+      - "8081:8080"
+    environment:
+      WANDB_API_KEY: ${WANDB_API_KEY}

@@ -48,15 +48,20 @@ WORKDIR /code
 
 
 
-# TODO: add code, optionally a default model if you want 
+# TODO: add code, optionally a default model if you want <- DONE?
+# On va avoir besoin de streamlit_page.py, live_game.py, nhl.py, tidy_data.py, feat_eng_1_fast.py
+COPY ift6758/data/streamlit_page.py ift6758/data/live_game.py ift6758/data/nhl.py ift6758/data/tidy_data.py ift6758/data/
+COPY ift6758/features/feat_eng_1_fast.py ift6758/features/
 
+ENV UV_NO_DEV=1
 
-# TODO: install libs
-
+# TODO: install libs <- DONE?
+# De https://docs.astral.sh/uv/guides/integration/docker/
+RUN uv sync --locked
 
 # TODO: expose ports (or do this in docker-compose)
-
+# Dans le docker-compose
 
 # TODO: specify default command - this is not required because you can always specify the command
 # either with the docker run command or in the docker-compose file
-
+CMD streamlit run streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0

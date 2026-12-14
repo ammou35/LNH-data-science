@@ -24,9 +24,14 @@ def ping_game(game_id: str, reset: bool=False) -> dict | None:
     game_info = {}
     game_info["home_team_name"] = raw_game["homeTeam"]["commonName"]["default"]
     game_info["away_team_name"] = raw_game["awayTeam"]["commonName"]["default"]
-    game_info["intermission"] = raw_game["clock"]["inIntermission"]
-    game_info["current_period"] = raw_game["periodDescriptor"]["number"]
-    game_info["time_left"] = raw_game["clock"]["timeRemaining"]
+    if raw_game["gameState"] in ("FUT", "PRE"):
+        game_info["current_period"] = "La partie n'est pas encore commencée."
+        game_info["intermission"] = False
+        game_info["time_left"] = "-"
+    else:
+        game_info["current_period"] = raw_game["periodDescriptor"]["number"]
+        game_info["intermission"] = raw_game["clock"]["inIntermission"]
+        game_info["time_left"] = raw_game["clock"]["timeRemaining"]
     game_info["home_team_score"] = raw_game["homeTeam"]["score"]
     game_info["away_team_score"] = raw_game["awayTeam"]["score"]
 

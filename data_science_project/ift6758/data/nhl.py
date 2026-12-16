@@ -122,13 +122,13 @@ def get_game(
             # Comparer les listes
             if len(p_events) == 0:
                 print("Aucun élément à analyser. Assurez-vous que la partie est commencée.")
-            
-            elif len(c_events) > len(p_events):
-                raise Exception("Il semble y avoir plus d'événements déjà sauvegardés que d'événements en direct. Vérifiez votre fichier.")
-            
+                return pinged
+                
             else:
-                # Faire une nouvelle liste avec seulement ces événements
-                new_events = [item for item in p_events if item not in c_events]
+                # ChatGPT utilisé pour éviter les doublons - Voir annexe IA Jérémie
+                # Faire une nouvelle liste avec seulement les événements non-vus
+                seen_ids = {event["eventId"] for event in c_events}
+                new_events = [item for item in p_events if item["eventId"] not in seen_ids]
 
                 # Sauvegarder toute la partie jusqu'ici
                 path.write_text(json.dumps(pinged))
@@ -144,7 +144,7 @@ def get_game(
             # if the request succeeded, parse the JSON, save it to the cache, and return it
             data = resp.json()
 
-            # Si le partie est commencée ou terminée, on réécrit le fichier
+            # Si la partie est maintenant commencée ou terminée, on réécrit le fichier
             if data["gameState"] not in ("FUT", "PRE"):
                 path.write_text(json.dumps(data))
             

@@ -31,7 +31,7 @@ if st.button("Télécharger le modèle Wandb"):
     if result["success"]:
         artifact_name = result["model_name"]
 
-        # Si le nom du modèle en mémoire est différent du artifact_name, on le change et on reset le dataframe (il y a eu un changement de modèle)
+        # Si il y a eu un changement de modèle, on le change et on reset le dataframe
         if "model_name" in st.session_state:
             if artifact_name != st.session_state.model_name:
                 reset_df()
@@ -51,10 +51,15 @@ def show_display(game_id):
     # Informations de la partie
     new_df, game_info = ping_game(game_id, reset=st.session_state.reset)
 
-    # Équipes
+    # ChatGPT utilisé pour debug - Voir annexe IA Jérémie
+    if game_info is None:
+        st.error("Impossible de récupérer les informations de la partie.")
+        return
+
+    # Afficher les équipes
     st.header(f"{game_info['home_team_name']} vs {game_info['away_team_name']}")
 
-    # Numéro de période
+    # Période
     if game_info["intermission"] == True:
         st.caption(f"Intermission - Temps restant: {game_info['time_left']}")
     elif isinstance(game_info["current_period"], int):
@@ -63,30 +68,37 @@ def show_display(game_id):
     else:
         st.caption(game_info["current_period"])
 
+    # Ajouter les nouvelles lignes au dataframe en mémoire
+    # Source - https://discuss.streamlit.io/t/adding-a-new-row-to-a-dataframe-with-each-button-click-persistent-dataframe/12799/3
+    # et https://discuss.streamlit.io/t/button-to-add-new-row-of-inputs/33245/9, https://docs.streamlit.io/develop/api-reference/caching-and-state/st.session_state
+    
     # Prédictions
     if new_df is not None and not new_df.empty:
         probas = st.session_state.client.predict(new_df)
         new_df["Prédictions"] = probas["probability"]
+
+        # Concaténer le nouveau df avec l'ancien
+        st.session_state.df = pd.concat(
+            [st.session_state.df, new_df], ignore_index=True)
     col1, col2 = st.columns(2)
 
-   #TODO: chercher les tirs, buts et expected goals PAR ÉQUIPE
-    xG_home = 0
-    xG_away = 0
-    col1.metric(label=f"{game_info['home_team_name']}", value=f"{xG_home} ({game_info['home_team_score']})",
-                delta=xG_home - game_info['home_team_score'])
-    col2.metric(label=f"{game_info['away_team_name']}", value=f"{xG_away} ({game_info['away_team_score']})",
-                delta=xG_away - game_info['away_team_score'])
-
-    # Ajouter les nouvelles lignes au dataframe en mémoire
-    # Source - https://discuss.streamlit.io/t/adding-a-new-row-to-a-dataframe-with-each-button-click-persistent-dataframe/12799/3
-    # et https://discuss.streamlit.io/t/button-to-add-new-row-of-inputs/33245/9
-    st.session_state.df = pd.concat([st.session_state.df, new_df], ignore_index=True) if new_df is not None else st.session_state.df
     st.session_state.reset = False
 
-    #TODO: calculer la différence entre les goals et expected goals
+    # Afficher les xG par équipe selon les prédictions
     if 'Prédictions' in st.session_state.df:
-        st.header(f"Both teams xG: {st.session_state.df['Prédictions'].sum()}")
-    st.dataframe(st.session_state.df)
+        df = st.session_state.df
+
+        # Claude.IA utilisé pour la syntaxe des conditions - Voir annexe IA Jérémie
+        xG_home = df.loc[df["is_home_team"], "Prédictions"].sum()
+        xG_away = df.loc[~df["is_home_team"], "Prédictions"].sum()
+
+        col1.metric(label=f"{game_info['home_team_name']}", value=f"{xG_home:.1f} ({game_info['home_team_score']})",
+                    delta=f"{xG_home - game_info['home_team_score']:.1f}")
+        col2.metric(label=f"{game_info['away_team_name']}", value=f"{xG_away:.1f} ({game_info['away_team_score']})",
+                    delta=f"{xG_away - game_info['away_team_score']:.1f}")
+    
+    # ChatGPT utilisé pour debug - Voir annexe IA Jérémie
+    st.dataframe(st.session_state.df.drop(columns="is_home_team", errors="ignore"))
 
 # Bouton pour actualiser (équivalent du bouton 'Ping game')
 # Source - https://discuss.streamlit.io/t/buttons-running-a-on-click-function-during-startup-and-runtime/20964

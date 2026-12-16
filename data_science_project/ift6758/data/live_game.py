@@ -12,13 +12,16 @@ def ping_game(game_id: str, reset: bool=False) -> dict | None:
     Output: df = dataframe avec les 4 colonnes demandées,
             game_info = dictionnaire d'informations de la partie à montrer sur l'application streamlit
     """
-    # Reset le dataframe lorsqu'on change de modèle à la partie 3
-    if reset:
+    # ChatGPT utilisé pour debug - Voir annexe IA Jérémie
+    # Actualiser le json et retourner les nouveaux événements
+    raw_game = get_game(game_id, update=True)
+
+    # Retourner tous les événements au changement de modèle ou de game_id
+    if reset and raw_game is not None:
         raw_game = get_game(game_id, update=False)
-    
-    # Chercher seulement les nouveaux événements de la game par une requête
-    else:
-        raw_game = get_game(game_id, update=True)
+
+    if raw_game is None:
+                return None, None
     
     # Récupérer les informations de la partie
     game_info = {}
@@ -54,4 +57,4 @@ def ping_game(game_id: str, reset: bool=False) -> dict | None:
     df["angle"] = np.rad2deg(np.arctan2(np.abs(df["y"]), dx))
     df["empty_net"] = _empty_net_from_situation(df["situation"], df["is_home_team"])
 
-    return df[["distance", "angle", "is_goal", "empty_net"]], game_info
+    return df[["is_home_team", "distance", "angle", "is_goal", "empty_net"]], game_info

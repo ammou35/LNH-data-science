@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-from IPython.display import display
 from ift6758.data import get_game
 from ift6758.features.feat_eng_1_fast import _empty_net_from_situation, _shot_rows
 from ift6758.data.tidy_data import infer_attack_direction

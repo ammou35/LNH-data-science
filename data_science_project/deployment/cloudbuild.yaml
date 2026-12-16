@@ -31,16 +31,18 @@ steps:
     args:
       # Here we will want to invoke the `push` command.
       # eg. push IMAGE:TAG
-      push ${_IMAGE_URI}:${BUILD_ID}
+      - push
+      - ${_IMAGE_URI}:${BUILD_ID}
 
   # Create a step that pushes the Docker image to the Artifact registry
   # with the tag `latest`.
   - name: "gcr.io/cloud-builders/docker"
-    id: "push-nhl-streamlit-app-lastest" # Give me a unique name that describes this step.
+    id: "push-nhl-streamlit-app-latest" # Give me a unique name that describes this step.
     args:
       # Here we will want to invoke the `push` command.
       # eg. push IMAGE:TAG
-      push ${_IMAGE_URI}:lastest
+      - push
+      - ${_IMAGE_URI}:latest
 
   # IFT6758 only: repeat the three steps above for the image of your serving app,
   # built from Dockerfile.serving, with ${_SERVING_IMAGE_URI} instead of ${_IMAGE_URI}.
@@ -53,7 +55,7 @@ steps:
         - --tag
         - ${_SERVING_IMAGE_URI}:latest
         - -f
-        - Dockerfile
+        - Dockerfile.serving
         - .
   
   # Create a step that pushes the Docker image to the Artifact registry
@@ -61,14 +63,16 @@ steps:
   - name: "gcr.io/cloud-builders/docker"
     id: "push-nhl-serving-app-buildid" # Give me a unique name that describes this step.
     args:
-      push ${_SERVING_IMAGE_URI}:${BUILD_ID}
+      - push
+      - ${_SERVING_IMAGE_URI}:${BUILD_ID}
 
   # Create a step that pushes the Docker image to the Artifact registry
   # with the tag `latest`.
   - name: "gcr.io/cloud-builders/docker"
-    id: "push-nhl-serving-app-lastest"
+    id: "push-nhl-serving-app-latest"
     args:
-      push ${_SERVING_IMAGE_URI}:lastest
+      - push
+      - ${_SERVING_IMAGE_URI}:latest
 
 substitutions:
     _IMAGE_URI: required

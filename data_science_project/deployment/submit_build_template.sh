@@ -22,5 +22,5 @@ REPO_URI="${REGISTRY}/${PROJECT_ID}/${REPO_NAME}"
 gcloud builds submit \
     --region=${REGION} \
     --config="${SCRIPT_DIR}/cloudbuild.yaml" \
-    --substitutions=_IMAGE_URI="${REPO_URI}/${IMAGE_NAME}" \
+    --substitutions=_IMAGE_URI="${REPO_URI}/${IMAGE_NAME}",_SERVING_IMAGE_URI="${REPO_URI}/${SERVING_IMAGE_NAME}" \
     ${SCRIPT_DIR}/../

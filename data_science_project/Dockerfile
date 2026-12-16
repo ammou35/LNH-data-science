@@ -51,18 +51,18 @@ WORKDIR /code
 # TODO: add code, optionally a default model if you want <- DONE?
 # On va avoir besoin de streamlit_page.py, live_game.py, nhl.py, tidy_data.py, feat_eng_1_fast.py
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    uv sync --frozen --no-install-project
+ENV UV_NO_DEV=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0 \
+    UV_NO_CACHE=1
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
 COPY ift6758/data/streamlit_page.py ift6758/data/live_game.py ift6758/data/nhl.py ift6758/data/tidy_data.py ift6758/data/
 COPY ift6758/features/feat_eng_1_fast.py ift6758/features/
 
-ENV UV_NO_DEV=1
-
 # TODO: install libs <- DONE?
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked
+RUN uv sync --locked
 
 # TODO: expose ports (or do this in docker-compose)
 # Dans le docker-compose

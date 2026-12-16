@@ -51,17 +51,22 @@ WORKDIR /code
 # TODO: add code, optionally a default model if you want 
 # On va avoir besoin de ift6758/serving_client.py et de serving/app.py
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    uv sync --frozen --no-install-project
+ENV UV_NO_DEV=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0 \
+    UV_NO_CACHE=1
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
+COPY ift6758/serving_client.py ift6758/
+COPY serving/app.py serving/
 
 # TODO: install libs
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-    uv sync --locked
+RUN uv sync --locked
 
 # TODO: expose ports (or do this in docker-compose)
 
 
 # TODO: specify default command - this is not required because you can always specify the command
 # either with the docker run command or in the docker-compose file
-
+CMD uv run python app.py

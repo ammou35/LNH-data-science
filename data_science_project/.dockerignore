@@ -1,0 +1,3 @@
+# On ne veut pas que le dossier .venv soit copie dans les conteneurs
+# https://docs.astral.sh/uv/guides/integration/docker/#installing-uv
+.venv

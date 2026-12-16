@@ -1,13 +1,13 @@
 #!/bin/bash
 REGION="us-central1"
-PROJECT_ID="" # FILL ME IN
+PROJECT_ID="m3-ift6758a-6" # FILL ME IN <- OK BOSS!
 
 
 # This makes sure that we are uploading our code from the proper path.
 # Don't change this line.
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
-REPO_NAME="" # FILL ME IN
+REPO_NAME="m3-images" # FILL ME IN <- OK BOSS!
 REGISTRY="us-central1-docker.pkg.dev"
 IMAGE_NAME="nhl-streamlit-app"
 SERVING_IMAGE_NAME="nhl-serving-app" # IFT6758 only

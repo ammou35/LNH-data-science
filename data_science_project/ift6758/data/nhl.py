@@ -121,10 +121,10 @@ def get_game(
 
             # Comparer les listes
             if len(p_events) == 0:
-                raise Exception("Aucun élément à analyser. Assurez-vous que la partie est commencée.")
+                print("Aucun élément à analyser. Assurez-vous que la partie est commencée.")
             
             elif len(c_events) > len(p_events):
-                raise Exception("Il semble y avoir plus d'événements déjà sauvegardés que d'événements en direct.")
+                raise Exception("Il semble y avoir plus d'événements déjà sauvegardés que d'événements en direct. Vérifiez votre fichier.")
             
             else:
                 # Faire une nouvelle liste avec seulement ces événements
@@ -136,8 +136,22 @@ def get_game(
                 # Return le dictionnaire de la partie au complet, sauf pour les événements déjà vus
                 pinged["plays"] = new_events
                 return pinged
+            
+        # Si la partie n'était pas encore commencée, on réécrit le fichier à l'appel
+        if cached_game["gameState"] in ("FUT", "PRE"):
+            resp = request_game(game_id=game_id, session=session, delay=delay)
 
-        return cached_game
+            # if the request succeeded, parse the JSON, save it to the cache, and return it
+            data = resp.json()
+
+            # Si le partie est commencée ou terminée, on réécrit le fichier
+            if data["gameState"] not in ("FUT", "PRE"):
+                path.write_text(json.dumps(data))
+            
+            return data
+
+        else:
+            return cached_game
 
     resp = request_game(game_id=game_id, session=session, delay=delay)
 

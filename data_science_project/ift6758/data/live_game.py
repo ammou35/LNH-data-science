@@ -5,23 +5,33 @@ from ift6758.data import get_game
 from ift6758.features.feat_eng_1_fast import _empty_net_from_situation, _shot_rows
 from ift6758.data.tidy_data import infer_attack_direction
 
-def ping_game(game_id: str,) -> dict | None:
+def ping_game(game_id: str, reset: bool=False) -> dict | None:
     """
-    Utilise get_game avec updat=eTrue pour transformer les nouveaux tirs en dataframe
+    Utilise get_game avec update=True pour transformer les nouveaux tirs en dataframe
     Input: game_id (string)
     Output: df = dataframe avec les 4 colonnes demandées,
             game_info = dictionnaire d'informations de la partie à montrer sur l'application streamlit
     """
+    # Reset le dataframe lorsqu'on change de modèle à la partie 3
+    if reset:
+        raw_game = get_game(game_id, update=False)
+    
     # Chercher seulement les nouveaux événements de la game par une requête
-    raw_game = get_game(game_id, update=True)
+    else:
+        raw_game = get_game(game_id, update=True)
     
     # Récupérer les informations de la partie
     game_info = {}
     game_info["home_team_name"] = raw_game["homeTeam"]["commonName"]["default"]
     game_info["away_team_name"] = raw_game["awayTeam"]["commonName"]["default"]
-    game_info["intermission"] = raw_game["clock"]["inIntermission"]
-    game_info["current_period"] = raw_game["periodDescriptor"]["number"]
-    game_info["time_left"] = raw_game["clock"]["timeRemaining"]
+    if raw_game["gameState"] in ("FUT", "PRE"):
+        game_info["current_period"] = "La partie n'est pas encore commencée."
+        game_info["intermission"] = False
+        game_info["time_left"] = "-"
+    else:
+        game_info["current_period"] = raw_game["periodDescriptor"]["number"]
+        game_info["intermission"] = raw_game["clock"]["inIntermission"]
+        game_info["time_left"] = raw_game["clock"]["timeRemaining"]
     game_info["home_team_score"] = raw_game["homeTeam"]["score"]
     game_info["away_team_score"] = raw_game["awayTeam"]["score"]
 

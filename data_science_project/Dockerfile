@@ -66,6 +66,6 @@ RUN uv sync --locked
 # TODO: expose ports (or do this in docker-compose)
 # Dans le docker-compose
 
-# TODO: specify default command - this is not required because you can always specify the command
-# either with the docker run command or in the docker-compose file
-CMD streamlit run streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0
+# Démarre la page Streamlit. "uv run" utilise les librairies installées dans .venv.
+# PORT est fourni par Cloud Run (8080 par défaut); 0.0.0.0 accepte les connexions externes.
+CMD uv run streamlit run ift6758/data/streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0

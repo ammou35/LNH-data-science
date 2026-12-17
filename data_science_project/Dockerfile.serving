@@ -66,6 +66,6 @@ RUN uv sync --locked
 # TODO: expose ports (or do this in docker-compose)
 
 
-# TODO: specify default command - this is not required because you can always specify the command
-# either with the docker run command or in the docker-compose file
-CMD uv run python app.py
+# Démarre l'app Flask avec gunicorn, le serveur qui reçoit les requêtes.
+# app:app = la variable "app" dans serving/app.py. Port 8081, car Streamlit utilise 8080.
+CMD uv run gunicorn --chdir serving --bind 0.0.0.0:8081 app:app

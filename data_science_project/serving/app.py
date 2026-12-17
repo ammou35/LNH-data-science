@@ -125,3 +125,9 @@ def predict():
 
     app.logger.info(response)
     return jsonify(response)  # response must be json serializable!
+
+
+if __name__ == "__main__":
+    # 0.0.0.0 : accepter les requêtes venant de l'extérieur du conteneur.
+    # PORT : Cloud Run indique dans cette variable le port sur lequel écouter.
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))

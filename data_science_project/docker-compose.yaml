@@ -11,7 +11,7 @@ services:
     ports:
       - "8080:${PORT:-8080}"
     environment:
-      STREAMLIT_URL: https://streamlit:8080
+      SERVING_URL: http://serving:8080
     # Comme dans le TP demo_gcp, docker-compose.yaml
     depends_on:
       - serving                            # Il faut que Flask soit démarré avant

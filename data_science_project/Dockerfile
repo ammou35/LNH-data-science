@@ -68,4 +68,4 @@ RUN uv sync --locked
 
 # TODO: specify default command - this is not required because you can always specify the command
 # either with the docker run command or in the docker-compose file
-CMD streamlit run streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0
+CMD uv run streamlit run streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0

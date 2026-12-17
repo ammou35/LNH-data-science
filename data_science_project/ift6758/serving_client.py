@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 class ServingClient:
-    def __init__(self, ip: str = "localhost", port: int = 8081, features=None):
+    def __init__(self, ip: str = "localhost", port: int = 8080, features=None):
         self.base_url = os.environ.get("SERVING_URL", f"http://{ip}:{port}")
         logger.info(f"Initializing client; base URL: {self.base_url}")
 

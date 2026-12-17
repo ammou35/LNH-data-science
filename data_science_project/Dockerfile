@@ -1,0 +1,71 @@
+# To build a container, you will use the docker build command
+# https://docs.docker.com/reference/cli/docker/buildx/build/
+#
+#   docker build -t <IMAGE TAG> -f Dockerfile .
+#
+
+
+# https://docs.docker.com/reference/dockerfile/#from
+# You shouldn't need to change this
+FROM python:3.11-slim
+
+# uv, to install your dependencies from pyproject.toml and uv.lock
+# https://docs.astral.sh/uv/guides/integration/docker/
+# You shouldn't need to change this
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+# https://docs.docker.com/reference/dockerfile/#workdir
+# Create and cd into /code as your working directory
+WORKDIR /code
+
+
+# The main docker commands you will find useful:
+# 
+# Copy a file or directory
+# https://docs.docker.com/reference/dockerfile/#copy
+#
+#       COPY ./<SOURCE_DIR/FILE> ./<DOCKER_DIR/FILE>
+#
+# Run a shell command (tip: chain shell commands with && rather than multiple RUN commands)
+# https://docs.docker.com/reference/dockerfile/#run
+#
+#       RUN <SHELL COMMAND>   
+#
+# Set an environment variable:
+# https://docs.docker.com/reference/dockerfile/#env
+#
+#       ENV <ENV_VAR>=<DEFAULT>
+#
+# Expose a port
+# https://docs.docker.com/reference/dockerfile/#expose
+#
+#       EXPOSE <PORT>
+#
+# Provide default command for executing container
+# https://docs.docker.com/reference/dockerfile/#cmd
+#
+#       CMD <SHELL COMMAND>
+
+
+
+# TODO: add code, optionally a default model if you want <- DONE?
+# On va avoir besoin de streamlit_page.py, live_game.py, nhl.py, tidy_data.py, feat_eng_1_fast.py
+# De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
+ENV UV_NO_DEV=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0 \
+    UV_NO_CACHE=1
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
+COPY . .
+
+# TODO: install libs <- DONE?
+# De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
+RUN uv sync --locked
+
+# TODO: expose ports (or do this in docker-compose)
+# Dans le docker-compose
+
+# Démarre la page Streamlit. "uv run" utilise les librairies installées dans .venv.
+# PORT est fourni par Cloud Run (8080 par défaut); 0.0.0.0 accepte les connexions externes.
+CMD uv run streamlit run ift6758/data/streamlit_page.py --server.port ${PORT:-8080} --server.address 0.0.0.0

@@ -75,20 +75,12 @@ def _cache_path(game_id: str, data_dir: str | os.PathLike | None) -> Path:
     return get_data_dir(data_dir) / game_id[:4] / f"{game_id}.json"
 
 
-# ------------------------------------------------------------------ one game
-# Fetches a single game from the NHL API, caches it, and returns the raw JSON data
-def get_game(
-    game_id: str,
-    data_dir: str | os.PathLike | None = None,
-    session: requests.Session | None = None,
-    delay: float = 0.5,
-) -> dict | None:
-    path = _cache_path(game_id, data_dir)
-    # if path exists, load the cached JSON and return it
-    if path.exists():
-        return json.loads(path.read_text())
+# Requests a game from the NHL API
+def request_game(game_id: str,
+                 session: requests.Session | None = None,
+                 delay: float = 0.5,
+                 ):
 
-    # otherwise, request the game from the NHL API
     resp = (session or requests).get(PBP_URL.format(game_id=game_id), timeout=30)
     time.sleep(delay)  # wait a bit to avoid hammering the NHL servers
     # if the game does not exist, return None
@@ -96,6 +88,72 @@ def get_game(
         return None
     # if the request failed for any other reason, raise an exception
     resp.raise_for_status()
+
+    return resp
+
+# ------------------------------------------------------------------ one game
+# Fetches a single game from the NHL API, caches it, and returns the raw JSON data
+def get_game(
+    game_id: str,
+    data_dir: str | os.PathLike | None = None,
+    session: requests.Session | None = None,
+    delay: float = 0.5,
+    update: bool = False
+) -> dict | None:
+    path = _cache_path(game_id, data_dir)
+    # if path exists, load the cached JSON and return it
+    if path.exists():
+        # Chercher les données déjà enregistrées
+        cached_game = json.loads(path.read_text())
+
+        # Pour l'application streamlit
+        if update:
+
+            # Faire la requête
+            resp = request_game(game_id=game_id, session=session, delay=delay)
+
+            # Ramener au même format que les données en cache
+            pinged = resp.json()
+
+            # Utiliser les listes d'événements
+            c_events = cached_game["plays"]
+            p_events = pinged["plays"]
+
+            # Comparer les listes
+            if len(p_events) == 0:
+                print("Aucun élément à analyser. Assurez-vous que la partie est commencée.")
+                return pinged
+                
+            else:
+                # ChatGPT utilisé pour éviter les doublons - Voir annexe IA Jérémie
+                # Faire une nouvelle liste avec seulement les événements non-vus
+                seen_ids = {event["eventId"] for event in c_events}
+                new_events = [item for item in p_events if item["eventId"] not in seen_ids]
+
+                # Sauvegarder toute la partie jusqu'ici
+                path.write_text(json.dumps(pinged))
+
+                # Return le dictionnaire de la partie au complet, sauf pour les événements déjà vus
+                pinged["plays"] = new_events
+                return pinged
+            
+        # Si la partie n'était pas encore commencée, on réécrit le fichier à l'appel
+        if cached_game["gameState"] in ("FUT", "PRE"):
+            resp = request_game(game_id=game_id, session=session, delay=delay)
+
+            # if the request succeeded, parse the JSON, save it to the cache, and return it
+            data = resp.json()
+
+            # Si la partie est maintenant commencée ou terminée, on réécrit le fichier
+            if data["gameState"] not in ("FUT", "PRE"):
+                path.write_text(json.dumps(data))
+            
+            return data
+
+        else:
+            return cached_game
+
+    resp = request_game(game_id=game_id, session=session, delay=delay)
 
     # if the request succeeded, parse the JSON, save it to the cache, and return it
     data = resp.json()

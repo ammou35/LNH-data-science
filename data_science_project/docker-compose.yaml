@@ -1,0 +1,34 @@
+# docker-compose.yaml
+
+services:
+  streamlit:                               # C'est le frontend
+    build:
+      context: ./
+      dockerfile: ./Dockerfile
+      args:
+        ARG: <ARG>
+    image: ift6758/streamlit:latest
+    ports:
+      - "8080:${PORT:-8080}"
+    environment:
+      # Adresse du service Flask, lue par serving_client.py ("serving" = nom du service)
+      SERVING_URL: http://serving:8081
+      # DOCKER_ENV_VAR: ${LOCAL_ENV_VAR}
+    # Comme dans le TP demo_gcp, docker-compose.yaml
+    depends_on:
+      - serving                            # Il faut que Flask soit démarré avant
+###### IFT6758 only: uncomment below to add the serving container to your docker compose
+  serving:                                 # C'est le backend
+    build:
+      context: ./
+      dockerfile: ./Dockerfile.serving
+      args:
+        ARG: <ARG>
+    image: ift6758/serving:latest
+    ports:
+      # port de la machine : port du conteneur (celui de gunicorn)
+      - "8081:8081"
+    environment:
+      WANDB_API_KEY: ${WANDB_API_KEY}
+      # Équipe Wandb où se trouvent les modèles (sinon Wandb utilise le compte personnel)
+      WANDB_ENTITY: IFT6758-2026-A06

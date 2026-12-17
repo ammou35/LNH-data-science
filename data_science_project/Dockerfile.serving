@@ -57,8 +57,7 @@ ENV UV_NO_DEV=1 \
     UV_NO_CACHE=1
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project
-COPY ift6758/serving_client.py ift6758/
-COPY serving/app.py serving/
+COPY . .
 
 # TODO: install libs
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers

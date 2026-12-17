@@ -57,8 +57,7 @@ ENV UV_NO_DEV=1 \
     UV_NO_CACHE=1
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project
-COPY ift6758/data/streamlit_page.py ift6758/data/live_game.py ift6758/data/nhl.py ift6758/data/tidy_data.py ift6758/data/
-COPY ift6758/features/feat_eng_1_fast.py ift6758/features/
+COPY . .
 
 # TODO: install libs <- DONE?
 # De https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers

@@ -27,3 +27,4 @@ services:
       - "8081:${PORT:-8080}"
     environment:
       WANDB_API_KEY: ${WANDB_API_KEY}
+      WANDB_ENTITY: IFT6758-2026-A06

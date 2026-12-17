@@ -68,4 +68,4 @@ RUN uv sync --locked
 
 # TODO: specify default command - this is not required because you can always specify the command
 # either with the docker run command or in the docker-compose file
-CMD uv run python app.py
+CMD uv run python serving/app.py
